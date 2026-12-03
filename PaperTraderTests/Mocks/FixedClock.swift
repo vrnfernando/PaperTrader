@@ -18,9 +18,17 @@ final class FixedClock: Clock {
     var uptime: Duration { reading.current.uptime }
 
     func advance(seconds: Int) {
+        advance(by: .seconds(seconds))
+    }
+
+    func advance(by duration: Duration) {
         reading.withLock {
-            $0.now = $0.now.addingTimeInterval(TimeInterval(seconds))
-            $0.uptime += .seconds(seconds)
+            $0.now = $0.now.addingTimeInterval(duration.timeInterval)
+            $0.uptime += duration
         }
+    }
+
+    func set(now: Date) {
+        reading.withLock { $0.now = now }
     }
 }
