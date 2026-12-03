@@ -54,6 +54,24 @@ final class MarketCacheTests: XCTestCase {
         }
     }
 
+    // MARK: - Backfill
+
+    func testBackfillMergesIntoTheCacheByOpenTime() async throws {
+        let original = try candles(5)
+        try await cache.saveCandles(original, interval: .oneMinute, at: TestData.referenceDate)
+        // The exchange returns the formerly forming candle (minute 4, now closed) and two new ones.
+        let fill = try (4...6).map { try TestData.candle(minute: $0, close: "200") }
+        remote.set(candles: fill)
+
+        let returned = try await repository().candles(interval: .oneMinute, since: original[4].openTime, limit: 1_000)
+
+        XCTAssertEqual(returned, fill)
+        let cached = try await cache.cachedCandles(interval: .oneMinute)
+        XCTAssertEqual(cached?.candles.count, 7)
+        XCTAssertEqual(cached?.candles[4], fill[0])
+        XCTAssertEqual(Set(cached?.candles.map(\.openTime) ?? []).count, 7)
+    }
+
     // MARK: - Candle cache
 
     func testCandleCacheRoundTripsExactly() async throws {
