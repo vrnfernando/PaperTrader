@@ -63,6 +63,22 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("settings.appearance")
             }
+            if model.canSimulateDrop {
+                Section {
+                    Toggle(
+                        String(localized: "Simulate connection drop"),
+                        isOn: Binding(
+                            get: { model.isSimulatingDrop },
+                            set: { value in Task { await model.setSimulatedDrop(value) } }
+                        )
+                    )
+                    .accessibilityIdentifier("settings.simulateDrop")
+                } header: {
+                    Text(String(localized: "Developer"))
+                } footer: {
+                    Text(String(localized: "Mock environment only. Cuts the simulated market feed to show offline handling."))
+                }
+            }
             Section {
                 NavigationLink(String(localized: "About")) { AboutView(dataSource: model.dataSource) }
                     .accessibilityIdentifier("settings.about")

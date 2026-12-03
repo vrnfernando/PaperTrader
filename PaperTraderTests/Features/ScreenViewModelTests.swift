@@ -179,6 +179,29 @@ final class SettingsViewModelTests: XCTestCase {
         XCTAssertNotNil(model.message)
     }
 
+    func testDeveloperDropSwitchDrivesTheSimulator() async {
+        final class RecordingSimulator: ConnectionSimulating {
+            let calls = Locked<[Bool]>([])
+            func setDropped(_ dropped: Bool) async { calls.withLock { $0.append(dropped) } }
+        }
+        let simulator = RecordingSimulator()
+        let model = SettingsViewModel(
+            resetAccount: StubResetAccount(),
+            secureSettings: SecureSettings(keychain: MockKeychainStore()),
+            authenticator: StubAuthenticator(),
+            environment: .mock,
+            connectionSimulator: simulator
+        )
+        XCTAssertTrue(model.canSimulateDrop)
+        XCTAssertFalse(makeModel(reset: StubResetAccount()).canSimulateDrop, "Hidden without a simulator")
+
+        await model.setSimulatedDrop(true)
+        await model.setSimulatedDrop(false)
+
+        XCTAssertEqual(simulator.calls.current, [true, false])
+        XCTAssertFalse(model.isSimulatingDrop)
+    }
+
     func testMockEnvironmentSaysTheDataIsSimulated() {
         XCTAssertTrue(makeModel(reset: StubResetAccount()).dataSource.contains("simulated"))
     }

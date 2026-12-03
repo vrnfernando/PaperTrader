@@ -58,3 +58,9 @@ enum PriceDirection: Hashable, Sendable {
         }
     }
 }
+
+extension EnvironmentValues {
+    /// `false` turns off purely decorative motion (background drift, price flash, skeleton pulse)
+    /// on top of Reduce Motion. UI tests set it so the app settles between steps.
+    @Entry var allowsDecorativeMotion = true
+}

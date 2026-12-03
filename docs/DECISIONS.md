@@ -461,3 +461,68 @@ market drops the connection, lets minutes pass, reconnects and checks: trading p
 is continuous to the current minute with no duplicate candles, and an order succeeds after the
 next tick. A second test does the same through a background → foreground cycle. Removing the
 reconnect resync makes both fail.
+
+## ADR-015: UI tests
+
+**Status:** Accepted (Phase 8)
+
+**Context.** The key user journeys must be checked end to end on a device build, without the
+network and without breaking whenever copy or formatting changes.
+
+**Decision.**
+- XCUITests run against the **Mock** environment: `-UITestMode` forces it in any scheme, and the
+  `PaperTrader-Mock` scheme uses the same test plan (Default + Thread Sanitizer). Each test launches
+  with `-ResetState` (except the relaunch step) and pins `-AppleLanguages (en) -AppleLocale en_US`
+  so formatted amounts are predictable.
+- Elements are found **only by accessibility identifier**, never by visible text. Values are read
+  from the element's accessibility *value*; balance rows and `LabeledValue` are now single
+  accessibility elements (label = title, value = amount), which also reads better in VoiceOver.
+  Tabs are selected by position.
+- `PaperTraderScreens` wraps the identifiers in small, intention-revealing steps (open the trade
+  sheet, enter an amount, review and confirm, read a balance), so each test reads as a user flow.
+- **Dropping the feed:** the Mock environment shows a Developer section in Settings with a
+  "Simulate connection drop" switch (`settings.simulateDrop`), backed by a `ConnectionSimulating`
+  port that only `ReplayMarketStream` implements. Live builds never show it.
+- **Settling:** in UI-test mode UIKit animations are off and decorative motion (background drift,
+  price flash, skeleton pulse) is paused through an `allowsDecorativeMotion` environment value, so
+  XCUITest isn't waiting on endless animations between steps.
+- Amounts that depend on the synthetic price (e.g. USD after a $1,000 buy) are checked by range,
+  not exact value.
+
+**Consequences.** Five flows are covered: launch shows $10,000.00 and a chart; a $1,000 buy updates
+balances and adds one history row; selling Max returns BTC to 0; the offline banner appears (and
+trading pauses) when the feed drops, and clears when it returns; balances and history survive a
+relaunch. They passed five iterations in a row, and take under 30 s each even under Thread
+Sanitizer.
+
+---
+
+## ADR-016: Chart price axis and Market screen lifetime
+
+**Status:** Accepted (Phase 9)
+
+**Context.** While taking the release screenshots, two Market screen bugs showed up that tests
+had not caught:
+1. The chart sometimes drew only the newest one or two candles, with a price axis spanning just
+   their range. DGCharts' `autoScaleMinMaxEnabled` rescales the axis at draw time. On a newly
+   created chart the first render runs before layout, when the view has no size, so DGCharts
+   defers `moveViewToX` until layout. Any fit made then covers the wrong candles, and the real
+   ones are clipped.
+2. After leaving the Market tab and coming back, the chart could stay on its loading skeleton, or
+   stop receiving live candles. SwiftUI starts the new `.task` before the cancelled one has
+   finished. The old `run()` then cancelled the chart task that the new `run()` had just started.
+
+**Decision.**
+- Turn off DGCharts auto-scaling. The coordinator fits the right (price) axis to the high and low
+  of the candles in view, plus 8 % padding, after every render, pan and zoom. It also fits again
+  in `layoutSubviews` of a small `CombinedChartView` subclass (`PriceChartView`), so the first fit
+  after layout is correct. A fit that would not change the axis does nothing.
+- `moveViewToX` gets the viewport's *left* edge (`count − visibleXRange`), so following the latest
+  candle keeps it at the right edge.
+- `MarketViewModel.run()` numbers each call. Only the newest run may cancel the chart and resync
+  tasks when it ends. A regression test cancels one run and starts another straight away, then
+  checks that live candles still arrive and that the chart is not reloaded.
+
+**Consequences.** The axis always matches what is on screen, including after interval switches,
+reconnects, backfills and tab changes. The fit walks at most the visible window (≤ 120 candles), so
+it stays cheap even on every layout pass. Volume keeps its own hidden left axis.

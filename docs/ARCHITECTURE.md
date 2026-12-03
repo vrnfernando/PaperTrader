@@ -30,6 +30,28 @@ flowchart TB
 Dependency rule: Presentation → Domain ← Data. Domain imports nothing but Foundation. View models
 call use cases only. `AppContainer` is the only place that names concrete types.
 
+## Data flow
+
+```mermaid
+flowchart LR
+    REST[Binance REST] --> RC[REST client] --> MR[MarketDataRepository] --> LC[LoadChart / BackfillChart] --> CH[Chart]
+    MR <--> CACHE[(SwiftData candle cache)]
+    WS[Binance WebSocket] --> SC[BinanceStreamClient actor]
+    SC -->|ticks, throttled to ~8 Hz| PRICE[Price + stats]
+    SC -->|kline updates| CH
+    SC -->|latest trade price| ENG[TradingEngine actor]
+    TS[Trade sheet] --> EX[ExecuteMarketOrder] --> ENG
+    ENG -->|one transaction + HMAC seal| PS[(SwiftData ledger + wallet)]
+    PS -->|changes| PF[Portfolio / History]
+```
+
+- **History:** REST candles feed the chart and are cached per interval. After a reconnect,
+  `BackfillChartUseCase` fetches from the last `openTime` and merges by `openTime`.
+- **Live:** the stream fans out ticks, klines and 24-hour stats to each subscriber. View models
+  coalesce ticks for display; the engine keeps the latest one at full rate.
+- **Trades:** the engine fills at the quote locked on review, writes the trade, wallet and new seal
+  in one transaction, and the portfolio and history refresh from the repository's change stream.
+
 ## Concurrency model
 
 - Swift 6 language mode, strict concurrency `complete`, no default actor isolation (ADR-002).
@@ -47,7 +69,7 @@ call use cases only. `AppContainer` is the only place that names concrete types.
 | `CostBasis` | Average-cost basis and realized P&L, replayed from the ledger |
 | `CandleSeries` | Candles merged by `openTime`, sorted, capped at 1,000 |
 | `Portfolio` | Valuation (live / last-known / unavailable), total value and P&L |
-| Use cases | `ExecuteMarketOrder`, `ObservePortfolio`, `LoadChart`, `ResetAccount` |
+| Use cases | `ExecuteMarketOrder`, `ObservePortfolio`, `LoadChart`, `BackfillChart`, `ResetAccount` |
 
 ## Networking (REST)
 
@@ -113,8 +135,9 @@ PaperTraderUITests/
 
 Each screen is a `View` plus a `@MainActor @Observable` ViewModel owned as `@State`, with one
 state enum and a `run()` started from `.task {}` (ADR-013). `RootView` is a `TabView` (Market,
-Portfolio, History, Settings); Trade opens as a sheet from Market. Price ticks are coalesced and
-published on a display timer; Buy/Sell need a connected stream and a fresh quote.
+Portfolio, History, Settings); Trade opens as a sheet from Market. The chart is a DGCharts
+`CombinedChartView` (candles + volume) updated incrementally, with its price axis fitted to the
+candles in view (ADR-016). Price ticks are coalesced and published on a display timer; Buy/Sell need a connected stream and a fresh quote.
 
 `AppViewModel` sits above the tabs and owns launch, background/foreground, app lock and ledger
 recovery (ADR-014):
@@ -133,3 +156,5 @@ stateDiagram-v2
   coverage is gathered for the app target.
 - No test touches the network: REST goes through a `URLProtocol` stub and streams through a mock
   WebSocket client.
+- UI tests (`PaperTraderUITests`) run on the Mock environment and find elements only by
+  accessibility identifier; `PaperTraderScreens` holds the shared steps (ADR-015).
