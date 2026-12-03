@@ -16,6 +16,7 @@ struct AppServices: Sendable {
     let replayStream: ReplayMarketStream?
 
     var loadChart: any LoadChartUseCase { DefaultLoadChartUseCase(repository: marketData) }
+    var backfillChart: any BackfillChartUseCase { DefaultBackfillChartUseCase(repository: marketData, clock: clock) }
     var executeOrder: any ExecuteMarketOrderUseCase { DefaultExecuteMarketOrderUseCase(executor: engine) }
     var resetAccount: any ResetAccountUseCase { DefaultResetAccountUseCase(resetter: engine) }
     var observePortfolio: any ObservePortfolioUseCase {
@@ -73,6 +74,7 @@ final class AppContainer {
     func makeMarketViewModel(_ services: AppServices) -> MarketViewModel {
         MarketViewModel(
             loadChart: services.loadChart,
+            backfill: services.backfillChart,
             marketData: services.marketData,
             stream: services.stream,
             clock: services.clock
