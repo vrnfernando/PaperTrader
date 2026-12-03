@@ -133,3 +133,5 @@ stateDiagram-v2
   coverage is gathered for the app target.
 - No test touches the network: REST goes through a `URLProtocol` stub and streams through a mock
   WebSocket client.
+- UI tests (`PaperTraderUITests`) run on the Mock environment and find elements only by
+  accessibility identifier; `PaperTraderScreens` holds the shared steps (ADR-015).
