@@ -92,7 +92,7 @@ struct PortfolioContent: View {
 
     private func pnlText(_ pnl: Money, percent: Decimal) -> some View {
         let direction = PriceDirection(pnl.amount)
-        return Text("\(direction.glyph) \(Formatters.signedUSD(pnl)) (\(Formatters.percent(percent)))")
+        return Text(verbatim: "\(direction.glyph) \(Formatters.signedUSD(pnl)) (\(Formatters.percent(percent)))")
             .font(.headline)
             .monospacedDigit()
             .foregroundStyle(Theme.color(for: direction))

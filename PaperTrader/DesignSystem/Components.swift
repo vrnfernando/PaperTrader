@@ -70,7 +70,7 @@ struct ChangeBadge: View {
 
     var body: some View {
         let direction = PriceDirection(percent)
-        Text("\(direction.glyph) \(Formatters.percent(percent))")
+        Text(verbatim: "\(direction.glyph) \(Formatters.percent(percent))")
             .font(.subheadline.weight(.semibold))
             .monospacedDigit()
             .foregroundStyle(Theme.color(for: direction))

@@ -56,21 +56,37 @@ struct TradeSheet: View {
     }
 
     private var balances: some View {
-        HStack {
-            LabeledValue(title: String(localized: "USD available"), value: model.wallet.map { Formatters.usd($0.usd) } ?? "—")
-                .accessibilityIdentifier("trade.availableUSD")
-            Spacer()
-            LabeledValue(title: String(localized: "BTC available"), value: model.wallet.map { Formatters.btc($0.btc) } ?? "—")
-                .accessibilityIdentifier("trade.availableBTC")
+        // Side by side when it fits; stacked at large accessibility text sizes.
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                availableUSD
+                Spacer()
+                availableBTC
+            }
+            VStack(alignment: .leading, spacing: Theme.Spacing.medium) {
+                availableUSD
+                availableBTC
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(Theme.Spacing.medium)
         .glassContainer(cornerRadius: 16)
     }
 
+    private var availableUSD: some View {
+        LabeledValue(title: String(localized: "USD available"), value: model.wallet.map { Formatters.usd($0.usd) } ?? "—")
+            .accessibilityIdentifier("trade.availableUSD")
+    }
+
+    private var availableBTC: some View {
+        LabeledValue(title: String(localized: "BTC available"), value: model.wallet.map { Formatters.btc($0.btc) } ?? "—")
+            .accessibilityIdentifier("trade.availableBTC")
+    }
+
     private var amountEntry: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.small) {
             HStack {
-                Text(model.mode == .usd ? "$" : "₿")
+                Text(verbatim: model.mode == .usd ? "$" : "₿")
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
@@ -98,15 +114,25 @@ struct TradeSheet: View {
 
     private var chips: some View {
         GlassGroup {
-            HStack(spacing: Theme.Spacing.small) {
-                ForEach(OrderFraction.allCases, id: \.self) { fraction in
-                    Button(fraction.title) { model.applyFraction(fraction) }
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: Theme.minimumTapTarget)
-                        .secondaryButtonStyle()
-                        .accessibilityIdentifier("trade.chip.\(fraction.identifier)")
+            // One row when it fits; two rows of two at large accessibility text sizes.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Spacing.small) { chipButtons(OrderFraction.allCases) }
+                VStack(spacing: Theme.Spacing.small) {
+                    HStack(spacing: Theme.Spacing.small) { chipButtons([.quarter, .half]) }
+                    HStack(spacing: Theme.Spacing.small) { chipButtons([.threeQuarters, .max]) }
                 }
             }
+        }
+    }
+
+    private func chipButtons(_ fractions: [OrderFraction]) -> some View {
+        ForEach(fractions, id: \.self) { fraction in
+            Button(fraction.title) { model.applyFraction(fraction) }
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: Theme.minimumTapTarget)
+                .secondaryButtonStyle()
+                .accessibilityIdentifier("trade.chip.\(fraction.identifier)")
         }
     }
 
@@ -267,5 +293,12 @@ extension OrderFraction {
 #Preview("Trade sheet (mock market)") {
     TradeSheet(model: PreviewData.tradeModel())
         .background(AppBackground())
+}
+
+#Preview("Trade sheet (AX5 text, light)") {
+    TradeSheet(model: PreviewData.tradeModel())
+        .background(AppBackground())
+        .environment(\.dynamicTypeSize, .accessibility5)
+        .preferredColorScheme(.light)
 }
 #endif
