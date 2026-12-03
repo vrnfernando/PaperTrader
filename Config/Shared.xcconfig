@@ -1,0 +1,4 @@
+// Settings shared by every configuration of the PaperTrader app target.
+// Target-level settings in project.pbxproj take precedence over these.
+
+INFOPLIST_FILE = Config/PaperTrader-Info.plist
