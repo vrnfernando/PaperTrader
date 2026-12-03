@@ -10,7 +10,8 @@ struct PaperTraderApp: App {
                 // Unit tests use this process only as a host; start no networking or persistence.
                 Color.clear
             } else {
-                RootView(environment: container.configuration.environment)
+                RootView(container: container)
+                    .preferredColorScheme(.dark)
             }
         }
     }
