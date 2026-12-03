@@ -1,0 +1,9 @@
+import Foundation
+import OSLog
+
+/// `os.Logger` categories. Add a category here when a new subsystem starts logging.
+enum Log {
+    private static let subsystem = Bundle.main.bundleIdentifier ?? "com.nextventures.PaperTrader"
+
+    static let app = Logger(subsystem: subsystem, category: "app")
+}
