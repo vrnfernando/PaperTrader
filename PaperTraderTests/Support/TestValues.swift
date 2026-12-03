@@ -53,7 +53,7 @@ enum TestData {
         return Candle(
             interval: interval,
             openTime: open,
-            closeTime: open.addingTimeInterval(59.999),
+            closeTime: Date(millisecondsSince1970: open.millisecondsSince1970 + 59_999),
             open: close,
             high: close,
             low: close,
