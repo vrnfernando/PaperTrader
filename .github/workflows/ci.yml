@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.app
+
+      - name: No Double in Domain/Data money paths
+        run: |
+          if grep -rnE '\b(Double|Float)\b' PaperTrader/Domain PaperTrader/Data 2>/dev/null; then
+            echo "::error::Double/Float found in Domain or Data. Use Decimal."
+            exit 1
+          fi
+
+      - name: No USDT in UI strings
+        run: |
+          if grep -rn 'USDT' PaperTrader/Features PaperTrader/DesignSystem 2>/dev/null; then
+            echo "::error::'USDT' must never appear in the UI."
+            exit 1
+          fi
+
+      - name: Test
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project PaperTrader.xcodeproj \
+            -scheme PaperTrader \
+            -destination 'platform=iOS Simulator,name=iPhone 17' \
+            -skipPackagePluginValidation \
+            -resultBundlePath TestResults.xcresult
+
+      - name: Upload results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TestResults
+          path: TestResults.xcresult
