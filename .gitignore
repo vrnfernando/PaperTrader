@@ -1,0 +1,28 @@
+# macOS
+.DS_Store
+
+# Xcode user state
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+
+# Build output
+build/
+DerivedData/
+*.xcresult
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Swift Package Manager (Package.resolved is committed on purpose)
+.build/
+.swiftpm/
+
+# Tooling
+*.moved-aside
+timeline.xctimeline
+playground.xcworkspace
+
+# Agent task brief (kept locally, not versioned)
+PaperTrader-Implementation-Prompt.md

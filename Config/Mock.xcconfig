@@ -1,0 +1,4 @@
+// PaperTrader-Mock: bundled fixtures and a replayed market stream, no network.
+#include "Shared.xcconfig"
+
+APP_ENV = mock

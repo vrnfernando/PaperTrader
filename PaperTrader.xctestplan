@@ -1,0 +1,52 @@
+{
+  "configurations": [
+    {
+      "id": "93A5E33B-44CC-4DA0-885B-374FB3DCC27F",
+      "name": "Default",
+      "options": {}
+    },
+    {
+      "id": "97C8C071-F3D3-413B-91B1-0F080B2A307B",
+      "name": "Thread Sanitizer",
+      "options": {
+        "threadSanitizerEnabled": true
+      }
+    }
+  ],
+  "defaultOptions": {
+    "codeCoverage": {
+      "targets": [
+        {
+          "containerPath": "container:PaperTrader.xcodeproj",
+          "identifier": "C54FCE6730C157F300B6F169",
+          "name": "PaperTrader"
+        }
+      ]
+    },
+    "defaultTestExecutionTimeAllowance": 60,
+    "targetForVariableExpansion": {
+      "containerPath": "container:PaperTrader.xcodeproj",
+      "identifier": "C54FCE6730C157F300B6F169",
+      "name": "PaperTrader"
+    },
+    "testTimeoutsEnabled": true
+  },
+  "testTargets": [
+    {
+      "target": {
+        "containerPath": "container:PaperTrader.xcodeproj",
+        "identifier": "C54FCE7630C157F400B6F169",
+        "name": "PaperTraderTests"
+      }
+    },
+    {
+      "parallelizable": false,
+      "target": {
+        "containerPath": "container:PaperTrader.xcodeproj",
+        "identifier": "C54FCE8030C157F400B6F169",
+        "name": "PaperTraderUITests"
+      }
+    }
+  ],
+  "version": 1
+}

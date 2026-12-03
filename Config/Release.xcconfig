@@ -1,0 +1,4 @@
+// PaperTrader (Release): live Binance market data.
+#include "Shared.xcconfig"
+
+APP_ENV = live
