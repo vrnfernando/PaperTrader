@@ -4,7 +4,7 @@ import os
 /// Fans values out to any number of `AsyncStream` subscribers, grouped by key.
 ///
 /// Subscribing is synchronous, so a subscriber never misses a value yielded after `subscribe`
-/// returns. Each new subscriber first receives the latest value for its key, when there is one.
+/// returns. With `replaysLatest`, each new subscriber first receives the latest value for its key.
 /// Slow subscribers keep only the newest `bufferSize` values.
 final class KeyedBroadcaster<Key: Hashable & Sendable, Element: Sendable>: Sendable {
     private struct State: Sendable {
@@ -14,9 +14,11 @@ final class KeyedBroadcaster<Key: Hashable & Sendable, Element: Sendable>: Senda
 
     private let state = OSAllocatedUnfairLock(initialState: State())
     private let bufferSize: Int
+    private let replaysLatest: Bool
 
-    init(bufferSize: Int) {
+    init(bufferSize: Int, replaysLatest: Bool = true) {
         self.bufferSize = max(1, bufferSize)
+        self.replaysLatest = replaysLatest
     }
 
     /// `onTermination` runs after the subscriber is removed, e.g. when its task is cancelled.
@@ -37,7 +39,7 @@ final class KeyedBroadcaster<Key: Hashable & Sendable, Element: Sendable>: Senda
 
     func yield(_ element: Element, to key: Key) {
         state.withLock { state in
-            state.latest[key] = element
+            if replaysLatest { state.latest[key] = element }
             state.subscribers[key]?.values.forEach { $0.yield(element) }
         }
     }
@@ -59,8 +61,8 @@ final class KeyedBroadcaster<Key: Hashable & Sendable, Element: Sendable>: Senda
 final class Broadcaster<Element: Sendable>: Sendable {
     private let keyed: KeyedBroadcaster<Int, Element>
 
-    init(bufferSize: Int, initial: Element? = nil) {
-        keyed = KeyedBroadcaster(bufferSize: bufferSize)
+    init(bufferSize: Int, initial: Element? = nil, replaysLatest: Bool = true) {
+        keyed = KeyedBroadcaster(bufferSize: bufferSize, replaysLatest: replaysLatest)
         if let initial { keyed.yield(initial, to: 0) }
     }
 

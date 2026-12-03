@@ -285,3 +285,57 @@ may deliver frames twice or out of order around reconnects. Mobile networks come
 staying inside Binance's connection limits. Backfilling candles missed while disconnected is the
 chart's job (Phase 7), using REST and `CandleSeries.merge`. The app container wires the stream
 when the features that consume it arrive.
+
+---
+
+## ADR-011: Persistence, ledger integrity and Keychain use
+
+**Status:** Accepted (Phase 4)
+
+**Context.** Balances and the ledger must survive relaunches without losing a fraction of a cent,
+a trade must never be half-written, and the brief asks for a way to notice a wallet that was edited
+outside the app. The app has no login, so every Keychain item needs a reason to be there.
+
+**Decision.**
+- **Amounts are stored as `String`** (`Decimal.description`) and read back with the strict
+  `Decimal(apiString:)`. This keeps every digit `Decimal` holds (up to 38) with no fixed scale to
+  choose, unlike scaled `Int64`, and a value that fails to parse surfaces as
+  `PersistenceError.corruptRecord` instead of a guess. Round-trip tests cover 30-digit prices,
+  `1e-30` fees and `0.1 + 0.2`.
+- **Schema V1** (`PaperTraderSchemaV1`) with an empty `PaperTraderMigrationPlan` from day one:
+  `WalletRecord` and `PortfolioSnapshotRecord` are single rows behind a unique key;
+  `TradeRecord` carries a `sequence` so trades with the same `executedAt` keep their order;
+  `CandleCacheRecord` holds one interval's newest 1,000 candles as one JSON payload (one write per
+  fetch instead of 1,000 rows); `SymbolRulesRecord` holds the last rules per symbol.
+- **Stores are `@ModelActor`s** (`PortfolioStore`, `MarketCacheStore`) on their own context with
+  autosave off. Every write is one transaction: all changes, including the new seal, are saved
+  together or rolled back together. A test hook (`setBeforeSave`) injects a failure just before
+  the save to prove the rollback; it is `nil` in the app.
+- **Idempotency backstop:** the store rejects a `clientOrderId` already in the ledger with
+  `PersistenceError.duplicateOrder`, in addition to the engine's own check in Phase 5.
+- **Seeding:** `loadWallet()` seeds $10,000 / 0 BTC when no wallet exists. Seeding runs on the
+  store's actor and the wallet key is unique, so concurrent first loads still create one row;
+  seeding never overwrites an existing wallet.
+- **Ledger integrity:** an HMAC-SHA256 (CryptoKit) over a versioned text of the balances, the
+  newest trade id and the trade count is stored with the wallet and recomputed on every write.
+  `verifyIntegrity()` reports `.mismatch` when the balances are edited, a trade is deleted, the
+  seal is missing, or the key is gone. `rebuildWalletFromLedger()` replays the ledger
+  (`LedgerReplay`) and reseals; the UI offers that or a reset (Phase 7).
+- **Keychain items** (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, data-protection
+  keychain), each justified:
+  1. `ledger-integrity-key`: the random 256-bit HMAC key, created on first use. Keeping it out of
+     the database is what makes the seal meaningful.
+  2. `app-lock-enabled`: the Face ID / Touch ID lock flag (Phase 7), so a backup edit cannot
+     switch the lock off.
+  3. `installation-id`: a random UUID for local diagnostics only; it is never sent anywhere.
+  `SystemKeychainStore` updates on `errSecDuplicateItem`, reads `errSecItemNotFound` as `nil`, and
+  maps `errSecInteractionNotAllowed` to `KeychainError.interactionNotAllowed` so callers can retry
+  after unlock. Its Security calls are injected so every status path is unit-tested; one test also
+  uses the real simulator Keychain.
+- **Market data cache:** `BinanceMarketDataRepository` caches every candle fetch and every rules
+  fetch. Rules fall back to the cached copy, then to `exchangeInfo_BTCUSDT.json` in the app bundle.
+  Cache failures are logged and never fail a request the network answered.
+
+**Consequences.** Because the key is device-only, restoring a backup onto a new device yields a
+`.mismatch` on first launch; rebuilding from the ledger recovers it without data loss. Wiring the
+container and repositories into `AppContainer` happens when the features that use them arrive.
