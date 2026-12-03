@@ -11,6 +11,8 @@ final class MockPortfolioRepository: PortfolioRepository {
         var executeError: MockError?
         var resetTargets: [Wallet] = []
         var savedSnapshots: [PortfolioSnapshot] = []
+        /// Suspends inside `loadWallet` and `execute`, so unserialized callers would interleave.
+        var yieldsDuringCalls = false
         var integrity = LedgerIntegrity.valid
         var rebuildCount = 0
         var changeSubscribers: [AsyncStream<Void>.Continuation] = []
@@ -19,12 +21,14 @@ final class MockPortfolioRepository: PortfolioRepository {
     let state = Locked(State())
 
     func loadWallet() async throws -> Wallet {
+        if state.current.yieldsDuringCalls { await Task.yield() }
         let current = state.current
         if let error = current.loadError { throw error }
         return current.wallet
     }
 
     func execute(_ trade: Trade, resulting wallet: Wallet) async throws {
+        if state.current.yieldsDuringCalls { await Task.yield() }
         try state.withLock {
             if let error = $0.executeError { throw error }
             $0.trades.append(trade)
