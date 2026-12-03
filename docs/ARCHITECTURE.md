@@ -49,6 +49,21 @@ call use cases only. `AppContainer` is the only place that names concrete types.
 | `Portfolio` | Valuation (live / last-known / unavailable), total value and P&L |
 | Use cases | `ExecuteMarketOrder`, `ObservePortfolio`, `LoadChart`, `ResetAccount` |
 
+## Networking (REST)
+
+```mermaid
+flowchart LR
+    DS[BinanceRESTDataSource] -->|Endpoint| C[URLSessionHTTPClient]
+    C --> RL[RateLimiter: weight, 429 hold, 418 ban]
+    C --> HF[HostFailover: 451 / connect errors]
+    C --> RP[RetryPolicy: 5xx, timeouts, 3 attempts]
+    C --> S[(URLSession)]
+    DS -->|DTO → Mapper| D[Candle / MarketStats / Price / SymbolRules]
+```
+
+Transport errors are `NetworkError` (Core); the data source maps them to `MarketDataError`
+(Domain), which carries the user-facing message (ADR-009).
+
 ## Environments
 
 | Scheme | Configuration | `APP_ENV` | Data source |

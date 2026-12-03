@@ -197,3 +197,44 @@ without any of that.
   `totalPnL = realizedPnL + unrealizedPnL`, which is unit-tested.
 
 **Consequences.** The engine in Phase 5 is thin orchestration around a heavily tested core.
+
+---
+
+## ADR-009: REST client behaviour under failure
+
+**Status:** Accepted (Phase 2)
+
+**Context.** Binance's public REST API rate-limits (429), bans abusive IPs (418), geo-blocks some
+regions on `api.binance.com` (451) and, like any service, times out or returns 5xx. The brief
+specifies the required response to each.
+
+**Decision.**
+- `URLSessionHTTPClient` (Core) returns transport errors as `NetworkError`. `BinanceRESTDataSource`
+  (Data) maps them to the domain's `MarketDataError`, which carries the user-facing message.
+  Cancellation always surfaces as `CancellationError` so callers can ignore it.
+- **Host order:** `api.binance.com`, `data-api.binance.vision`, `api1`–`api4`. A 451, DNS or
+  connect failure moves to the next untried host at once, without spending a retry or backing off.
+  The host that answers is saved (`UserDefaults`) and tried first on the next launch.
+- **Retries:** 5xx, timeouts and dropped connections retry up to 3 attempts in total, with
+  exponential backoff and full jitter (0.5 s base, 30 s cap). Other 4xx responses and decode
+  failures do not retry. Being offline fails immediately.
+- **429:** the shared `RateLimiter` holds every request for `Retry-After` (seconds or HTTP date),
+  then the request retries within the same 3-attempt budget.
+- **418:** the limiter records a ban until `Retry-After` (120 s if absent). Until then every call
+  fails with `ipBanned(until:)` without touching the network.
+- **Weight:** `X-MBX-USED-WEIGHT-1M` is read from every response. Past 80 % of the 6,000-per-minute
+  limit, the next request waits for the next minute window.
+- **Exchange rules:** besides `PRICE_FILTER`, `LOT_SIZE` and `NOTIONAL`/`MIN_NOTIONAL`, the mapper
+  applies `MARKET_LOT_SIZE` (Binance caps market orders at a lower `maxQty`) and honours the
+  `NOTIONAL` filter's `applyMinToMarket` / `applyMaxToMarket` flags, as the real exchange does.
+- **Parsing:** API numbers are parsed with a strict `Decimal(apiString:)` that accepts only plain
+  decimal strings, because `Decimal(string:)` accepts trailing garbage such as `"1.5abc"`.
+- **Session:** ephemeral, no HTTP cache, 10 s request timeout, `waitsForConnectivity = false`.
+  Low Data Mode is left to Phase 7 (a lighter stream); REST calls are small and essential.
+- **Split from caching:** this phase ships the remote data source only. The repository that adds
+  the SwiftData candle cache, the cached and bundled `exchangeInfo` fallback, and
+  `cachedCandles(interval:)` arrives with persistence in Phase 4.
+- Test fixtures are real responses captured from `data-api.binance.vision` on 2026-12-03.
+
+**Consequences.** Every row of the brief's HTTP-failure table is covered by a `URLProtocolStub`
+test. Delays go through an injected `Sleeper`, so the suite never waits in real time.

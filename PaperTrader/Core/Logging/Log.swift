@@ -6,4 +6,5 @@ enum Log {
     private static let subsystem = Bundle.main.bundleIdentifier ?? "com.nextventures.PaperTrader"
 
     static let app = Logger(subsystem: subsystem, category: "app")
+    static let networking = Logger(subsystem: subsystem, category: "networking")
 }

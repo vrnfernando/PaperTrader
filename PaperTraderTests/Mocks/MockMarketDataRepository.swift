@@ -12,6 +12,7 @@ final class MockMarketDataRepository: MarketDataRepository {
         var candlesOutcome = CandlesOutcome.success([])
         var cached: CachedCandles?
         var stats: MarketStats?
+        var latestPrice: Price?
         var rules: SymbolRules?
         var requests: [(interval: CandleInterval, limit: Int)] = []
     }
@@ -37,6 +38,11 @@ final class MockMarketDataRepository: MarketDataRepository {
     func stats24h() async throws -> MarketStats {
         guard let stats = state.current.stats else { throw MockError.notConfigured }
         return stats
+    }
+
+    func latestPrice() async throws -> Price {
+        guard let price = state.current.latestPrice else { throw MockError.notConfigured }
+        return price
     }
 
     func symbolRules() async throws -> SymbolRules {
