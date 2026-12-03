@@ -7,6 +7,7 @@ final class MockLiveMarketStream: LiveMarketStream {
         var tickSubscribers: [AsyncStream<PriceTick>.Continuation] = []
         var stateSubscribers: [AsyncStream<StreamConnectionState>.Continuation] = []
         var candleSubscribers: [CandleInterval: [AsyncStream<Candle>.Continuation]] = [:]
+        var statsSubscribers: [AsyncStream<MarketStats>.Continuation] = []
         var startCount = 0
         var stopCount = 0
     }
@@ -34,6 +35,12 @@ final class MockLiveMarketStream: LiveMarketStream {
         return stream
     }
 
+    func statsUpdates() -> AsyncStream<MarketStats> {
+        let (stream, continuation) = AsyncStream<MarketStats>.makeStream()
+        state.withLock { $0.statsSubscribers.append(continuation) }
+        return stream
+    }
+
     func start() async {
         state.withLock { $0.startCount += 1 }
     }
@@ -52,5 +59,9 @@ final class MockLiveMarketStream: LiveMarketStream {
 
     func send(_ candle: Candle) {
         state.current.candleSubscribers[candle.interval]?.forEach { $0.yield(candle) }
+    }
+
+    func send(_ stats: MarketStats) {
+        state.current.statsSubscribers.forEach { $0.yield(stats) }
     }
 }

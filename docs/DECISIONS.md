@@ -238,3 +238,50 @@ specifies the required response to each.
 
 **Consequences.** Every row of the brief's HTTP-failure table is covered by a `URLProtocolStub`
 test. Delays go through an injected `Sleeper`, so the suite never waits in real time.
+
+---
+
+## ADR-010: Live market stream
+
+**Status:** Accepted (Phase 3)
+
+**Context.** Prices, the forming candle and 24-hour stats come from Binance WebSocket streams.
+Binance drops connections after 24 hours, sends `serverShutdown` before maintenance, limits
+clients to 5 incoming messages per second and 300 connection attempts per 5 minutes per IP, and
+may deliver frames twice or out of order around reconnects. Mobile networks come and go.
+
+**Decision.**
+- **One combined-stream socket:** `/stream?streams=btcusdt@trade/btcusdt@miniTicker/btcusdt@kline_<i>…`,
+  with one kline stream per interval that currently has a subscriber. Interval changes on an open
+  socket are sent as `SUBSCRIBE` / `UNSUBSCRIBE` requests; a new socket names the active intervals
+  in its URL. Outgoing frames are spaced at least 250 ms apart (`OutboundThrottle`).
+- **`BinanceStreamClient` is an actor** that owns a single run loop. `LiveMarketStream` gains
+  `statsUpdates()`. Values fan out through `Broadcaster` / `KeyedBroadcaster` (lock-based, so
+  subscribing is synchronous): every call returns a new `AsyncStream`, slow subscribers keep only
+  the newest values, and a late subscriber first receives the latest value (state, tick, stats,
+  candle).
+- **Ordering:** `StreamSequencer` keeps a tick only when its trade id is above the last one kept,
+  which also removes replays after a reconnect. Kline updates are ordered by open time, then by
+  event time within one candle; consumers merge them with `CandleSeries.apply`.
+- **Reconnect policy (`ReconnectPolicy.standard`):** full-jitter backoff 0.5 s, 1 s, 2 s … capped
+  at 30 s. A connection that lived 60 s or more resets the counter; shorter ones keep growing it,
+  so a flapping socket still backs off. `serverShutdown` and the 23 h 50 m rotation reconnect at
+  once without backoff. A connection that never delivered a message moves to the next host
+  (`stream.binance.com:9443`, `:443`, `data-stream.binance.vision`); one that worked keeps its host.
+  At most 250 attempts per 5 minutes (`ConnectionAttemptBudget`).
+- **Liveness:** a 1-second timer pings every 15 s and closes the socket after 10 s with no
+  message (BTC trades arrive many times a second, so silence means a dead socket).
+- **Connectivity:** `NWPathMonitor` drives the loop. When the path goes away the client publishes
+  `.offline`, closes the socket and waits without spending attempts; when it returns it connects
+  at once with the counter reset.
+- **Malformed frames** are logged (`Log.stream`) and skipped; they never end the stream.
+- **States:** `.connecting` for a first attempt, `.connected` on the first message (not on the
+  handshake), `.reconnecting(attempt:)` during backoff, `.offline`, and `.idle` after `stop()`.
+  `stop()` cancels every task, closes the socket and waits for the tasks to finish.
+- **Testability:** the socket, connectivity, clock, sleeper and jitter are injected. Tests run the
+  timer by calling `handleTick()` directly (`tickInterval: nil`), so nothing waits in real time.
+
+**Consequences.** The stream recovers from drops, maintenance and network changes on its own while
+staying inside Binance's connection limits. Backfilling candles missed while disconnected is the
+chart's job (Phase 7), using REST and `CandleSeries.merge`. The app container wires the stream
+when the features that consume it arrive.

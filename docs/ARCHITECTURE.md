@@ -88,12 +88,13 @@ PaperTrader/
 │   ├── Networking/           # HTTPClient, Endpoint, RetryPolicy, RateLimiter, HostFailover
 │   ├── WebSocket/            # WebSocketClient protocol + URLSession impl, ReconnectPolicy
 │   ├── Connectivity/         # NWPathMonitor wrapper → AsyncStream<NetworkStatus>
+│   ├── Concurrency/          # Broadcaster / KeyedBroadcaster (multi-subscriber AsyncStream fan-out)
 │   └── Security/             # KeychainStore protocol + impl
 ├── Domain/
 │   ├── Entities/  ValueObjects/  Errors/  Repositories/  UseCases/
 │   └── Services/             # Clock, TradingConfig, OrderPlanner, CostBasis, CandleSeries, OrderSizing
 ├── Data/
-│   ├── Remote/REST/  Remote/Stream/
+│   ├── Remote/REST/  Remote/Stream/   # Stream: BinanceStreamClient actor, event DTOs, sequencer
 │   ├── Local/SwiftData/  Local/Keychain/
 │   └── Repositories/
 ├── Features/                 # Market, Trade, Portfolio, History, Settings

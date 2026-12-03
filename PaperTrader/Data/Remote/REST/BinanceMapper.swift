@@ -85,17 +85,17 @@ enum BinanceMapper {
         throw MappingError(field: "NOTIONAL")
     }
 
-    private static func decimal(_ text: String?, field: String) throws(MappingError) -> Decimal {
+    static func decimal(_ text: String?, field: String) throws(MappingError) -> Decimal {
         guard let text, let value = Decimal(apiString: text) else { throw MappingError(field: field) }
         return value
     }
 
-    private static func price(_ text: String, field: String) throws(MappingError) -> Price {
+    static func price(_ text: String, field: String) throws(MappingError) -> Price {
         guard let value = Price(try decimal(text, field: field)) else { throw MappingError(field: field) }
         return value
     }
 
-    private static func amount(_ text: String?, field: String) throws(MappingError) -> BTCAmount {
+    static func amount(_ text: String?, field: String) throws(MappingError) -> BTCAmount {
         guard let value = BTCAmount(try decimal(text, field: field)) else { throw MappingError(field: field) }
         return value
     }
