@@ -38,6 +38,17 @@ call use cases only. `AppContainer` is the only place that names concrete types.
 - Streams are exposed as `AsyncStream`; SwiftUI consumes them in `.task {}` so they are cancelled
   with the view.
 
+## Domain at a glance
+
+| Type | Role |
+|---|---|
+| `Money`, `BTCAmount`, `Price` | `Decimal` value types; units cannot be mixed by accident (ADR-006) |
+| `OrderPlanner` | Pure validation chain and order maths → `ExecutionPlan` (ADR-008) |
+| `CostBasis` | Average-cost basis and realized P&L, replayed from the ledger |
+| `CandleSeries` | Candles merged by `openTime`, sorted, capped at 1,000 |
+| `Portfolio` | Valuation (live / last-known / unavailable), total value and P&L |
+| Use cases | `ExecuteMarketOrder`, `ObservePortfolio`, `LoadChart`, `ResetAccount` |
+
 ## Environments
 
 | Scheme | Configuration | `APP_ENV` | Data source |
@@ -65,6 +76,7 @@ PaperTrader/
 │   └── Security/             # KeychainStore protocol + impl
 ├── Domain/
 │   ├── Entities/  ValueObjects/  Errors/  Repositories/  UseCases/
+│   └── Services/             # Clock, TradingConfig, OrderPlanner, CostBasis, CandleSeries, OrderSizing
 ├── Data/
 │   ├── Remote/REST/  Remote/Stream/
 │   ├── Local/SwiftData/  Local/Keychain/
