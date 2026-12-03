@@ -11,6 +11,8 @@ final class MockPortfolioRepository: PortfolioRepository {
         var executeError: MockError?
         var resetTargets: [Wallet] = []
         var savedSnapshots: [PortfolioSnapshot] = []
+        var integrity = LedgerIntegrity.valid
+        var rebuildCount = 0
         var changeSubscribers: [AsyncStream<Void>.Continuation] = []
     }
 
@@ -56,6 +58,21 @@ final class MockPortfolioRepository: PortfolioRepository {
 
     func saveSnapshot(_ snapshot: PortfolioSnapshot) async throws {
         state.withLock { $0.savedSnapshots.append(snapshot) }
+    }
+
+    func verifyIntegrity() async throws -> LedgerIntegrity {
+        state.current.integrity
+    }
+
+    func rebuildWalletFromLedger() async throws -> Wallet {
+        let wallet = try state.withLock { state in
+            state.rebuildCount += 1
+            state.wallet = try LedgerReplay.wallet(replaying: state.trades, from: .initial)
+            state.integrity = .valid
+            return state.wallet
+        }
+        notifyChange()
+        return wallet
     }
 
     func changes() -> AsyncStream<Void> {
