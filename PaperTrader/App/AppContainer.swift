@@ -67,6 +67,11 @@ final class AppContainer {
         }
         await services.engine.observeStream(services.stream)
         await services.stream.start()
+        if let replay = services.replayStream {
+            let simulations = configuration.simulations
+            if simulations.contains(.offline) { await replay.setDropped(true) }
+            if simulations.contains(.stalePrice) { await replay.setSilent(true) }
+        }
     }
 
     // MARK: - Factories
@@ -130,7 +135,10 @@ final class AppContainer {
         var replayStream: ReplayMarketStream?
         if isMock {
             guard let market = SyntheticMarket() else { throw MarketDataError.invalidResponse }
-            remote = MockMarketDataSource(market: market, clock: clock)
+            var source = MockMarketDataSource(market: market, clock: clock)
+            if configuration.simulations.contains(.rateLimited) { source.failure = .rateLimited(retryAfter: .seconds(60)) }
+            if configuration.simulations.contains(.geoBlocked) { source.failure = .regionRestricted }
+            remote = source
             let replay = ReplayMarketStream(market: market, clock: clock)
             replayStream = replay
             stream = replay
