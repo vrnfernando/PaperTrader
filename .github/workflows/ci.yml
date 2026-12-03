@@ -21,7 +21,8 @@ jobs:
 
       - name: No Double in Domain/Data money paths
         run: |
-          if grep -rnE '\b(Double|Float)\b' PaperTrader/Domain PaperTrader/Data 2>/dev/null; then
+          # Comment lines may mention Double (e.g. "never as `Double`"); code may not.
+          if grep -rnE '\b(Double|Float)\b' PaperTrader/Domain PaperTrader/Data | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then
             echo "::error::Double/Float found in Domain or Data. Use Decimal."
             exit 1
           fi
