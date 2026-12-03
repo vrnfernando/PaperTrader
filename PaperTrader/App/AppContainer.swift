@@ -12,6 +12,7 @@ struct AppServices: Sendable {
     let portfolio: SwiftDataPortfolioRepository
     let engine: TradingEngine
     let secureSettings: SecureSettings
+    let authenticator: any DeviceAuthenticating
     /// Present in the Mock environment, for simulating connection drops.
     let replayStream: ReplayMarketStream?
 
@@ -76,6 +77,21 @@ final class AppContainer {
 
     // MARK: - Factories
 
+    func makeAppViewModel(_ services: AppServices) -> AppViewModel {
+        AppViewModel(
+            dependencies: AppViewModel.Dependencies(
+                prepare: { [weak self] in await self?.start() },
+                stream: services.stream,
+                portfolio: services.portfolio,
+                recoverer: services.engine,
+                resetAccount: services.resetAccount,
+                secureSettings: services.secureSettings,
+                authenticator: services.authenticator
+            ),
+            allowsAppLock: !configuration.isUITestMode
+        )
+    }
+
     func makeMarketViewModel(_ services: AppServices) -> MarketViewModel {
         MarketViewModel(
             loadChart: services.loadChart,
@@ -109,6 +125,7 @@ final class AppContainer {
         SettingsViewModel(
             resetAccount: services.resetAccount,
             secureSettings: services.secureSettings,
+            authenticator: services.authenticator,
             environment: services.environment
         )
     }
@@ -162,6 +179,7 @@ final class AppContainer {
             portfolio: portfolio,
             engine: engine,
             secureSettings: SecureSettings(keychain: keychain),
+            authenticator: LocalDeviceAuthenticator(),
             replayStream: replayStream
         )
     }

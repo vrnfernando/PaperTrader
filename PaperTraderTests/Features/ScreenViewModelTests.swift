@@ -105,8 +105,17 @@ final class HistoryViewModelTests: XCTestCase {
 
 @MainActor
 final class SettingsViewModelTests: XCTestCase {
-    private func makeModel(reset: StubResetAccount, keychain: MockKeychainStore = MockKeychainStore()) -> SettingsViewModel {
-        SettingsViewModel(resetAccount: reset, secureSettings: SecureSettings(keychain: keychain), environment: .mock)
+    private func makeModel(
+        reset: StubResetAccount,
+        keychain: MockKeychainStore = MockKeychainStore(),
+        authenticator: StubAuthenticator = StubAuthenticator()
+    ) -> SettingsViewModel {
+        SettingsViewModel(
+            resetAccount: reset,
+            secureSettings: SecureSettings(keychain: keychain),
+            authenticator: authenticator,
+            environment: .mock
+        )
     }
 
     func testResetRequiresConfirmation() async {
@@ -135,16 +144,39 @@ final class SettingsViewModelTests: XCTestCase {
         XCTAssertEqual(model.message, String(localized: "The account couldn't be reset. Please try again."))
     }
 
-    func testAppLockPersists() {
+    func testTurningOnAppLockNeedsTheOwnerAndPersists() async {
         let keychain = MockKeychainStore()
-        let model = makeModel(reset: StubResetAccount(), keychain: keychain)
+        let authenticator = StubAuthenticator()
+        let model = makeModel(reset: StubResetAccount(), keychain: keychain, authenticator: authenticator)
         model.load()
         XCTAssertFalse(model.isAppLockEnabled)
+        XCTAssertEqual(model.appLockTitle, String(localized: "Require Face ID"))
 
-        model.setAppLock(true)
+        await model.setAppLock(true)
+        XCTAssertEqual(authenticator.requestCount, 1)
         let reloaded = makeModel(reset: StubResetAccount(), keychain: keychain)
         reloaded.load()
         XCTAssertTrue(reloaded.isAppLockEnabled)
+
+        await model.setAppLock(false)
+        XCTAssertFalse(model.isAppLockEnabled)
+        XCTAssertEqual(authenticator.requestCount, 1, "Turning the lock off doesn't ask again")
+    }
+
+    func testAppLockStaysOffWhenTheOwnerCancels() async {
+        let model = makeModel(reset: StubResetAccount(), authenticator: StubAuthenticator(succeeds: false))
+        await model.setAppLock(true)
+        XCTAssertFalse(model.isAppLockEnabled)
+    }
+
+    func testAppLockNeedsADevicePasscode() async {
+        let authenticator = StubAuthenticator(availability: .unavailable)
+        let model = makeModel(reset: StubResetAccount(), authenticator: authenticator)
+        await model.setAppLock(true)
+
+        XCTAssertFalse(model.isAppLockEnabled)
+        XCTAssertEqual(authenticator.requestCount, 0)
+        XCTAssertNotNil(model.message)
     }
 
     func testMockEnvironmentSaysTheDataIsSimulated() {

@@ -1,7 +1,35 @@
 import SwiftUI
 
+/// The colour scheme the user picked. Dark is the default look for the trading UI.
+enum AppearancePreference: String, CaseIterable, Identifiable {
+    case dark
+    case light
+    case system
+
+    static let storageKey = "appearance"
+
+    var id: Self { self }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .dark: .dark
+        case .light: .light
+        case .system: nil
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .dark: String(localized: "Dark")
+        case .light: String(localized: "Light")
+        case .system: String(localized: "System")
+        }
+    }
+}
+
 struct SettingsView: View {
     @State var model: SettingsViewModel
+    @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.dark
 
     var body: some View {
         Form {
@@ -20,14 +48,20 @@ struct SettingsView: View {
             }
             Section {
                 Toggle(
-                    String(localized: "Require Face ID"),
-                    isOn: Binding(get: { model.isAppLockEnabled }, set: { model.setAppLock($0) })
+                    model.appLockTitle,
+                    isOn: Binding(get: { model.isAppLockEnabled }, set: { value in Task { await model.setAppLock(value) } })
                 )
                     .accessibilityIdentifier("settings.appLock")
             } header: {
                 Text(String(localized: "Security"))
             } footer: {
-                Text(String(localized: "Locks the app with Face ID or Touch ID when it opens."))
+                Text(String(localized: "Locks the app when it opens and when you come back to it."))
+            }
+            Section(String(localized: "Appearance")) {
+                Picker(String(localized: "Theme"), selection: $appearance) {
+                    ForEach(AppearancePreference.allCases) { Text($0.title).tag($0) }
+                }
+                .accessibilityIdentifier("settings.appearance")
             }
             Section {
                 NavigationLink(String(localized: "About")) { AboutView(dataSource: model.dataSource) }
