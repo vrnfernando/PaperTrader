@@ -110,10 +110,14 @@ struct PortfolioContent: View {
                 .monospacedDigit()
                 .fontWeight(.semibold)
                 .foregroundStyle(color ?? .primary)
-                .accessibilityIdentifier(id)
         }
         .font(.callout)
-        .accessibilityElement(children: .combine)
+        // One element per row: VoiceOver reads "USD balance, $10,000.00", and UI tests read the
+        // value by identifier.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
+        .accessibilityIdentifier(id)
     }
 }
 

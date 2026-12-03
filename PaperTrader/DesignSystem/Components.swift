@@ -39,6 +39,7 @@ struct PriceFlashModifier<Value: Equatable>: ViewModifier {
     let direction: PriceDirection
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.allowsDecorativeMotion) private var allowsDecorativeMotion
     @State private var flashOpacity = 0.0
 
     func body(content: Content) -> some View {
@@ -49,7 +50,7 @@ struct PriceFlashModifier<Value: Equatable>: ViewModifier {
                     .padding(-4)
             )
             .onChange(of: value) {
-                guard !reduceMotion, direction != .flat else { return }
+                guard !reduceMotion, allowsDecorativeMotion, direction != .flat else { return }
                 flashOpacity = 0.35
                 withAnimation(.easeOut(duration: 0.6)) { flashOpacity = 0 }
             }
@@ -74,7 +75,7 @@ struct ChangeBadge: View {
             .font(.subheadline.weight(.semibold))
             .monospacedDigit()
             .foregroundStyle(Theme.color(for: direction))
-            .accessibilityLabel(String(localized: "\(direction.spokenWord) \(Formatters.percent(abs(percent)))"))
+            .accessibilityLabel(String(localized: "24-hour change \(direction.spokenWord) \(Formatters.percent(abs(percent)))"))
     }
 }
 
@@ -164,7 +165,9 @@ struct LabeledValue: View {
                 .minimumScaleFactor(0.7)
                 .lineLimit(1)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
     }
 }
 

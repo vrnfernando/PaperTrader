@@ -77,11 +77,13 @@ struct GlassGroup<Content: View>: View {
 /// Still when Reduce Motion is on.
 struct AppBackground: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.allowsDecorativeMotion) private var allowsDecorativeMotion
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 15, paused: reduceMotion)) { context in
-            let phase = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate / 12
+        let isStill = reduceMotion || !allowsDecorativeMotion
+        TimelineView(.animation(minimumInterval: 1 / 15, paused: isStill)) { context in
+            let phase = isStill ? 0 : context.date.timeIntervalSinceReferenceDate / 12
             LinearGradient(
                 colors: colors,
                 startPoint: UnitPoint(x: 0.5 + 0.5 * cos(phase), y: 0),

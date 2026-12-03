@@ -461,3 +461,36 @@ market drops the connection, lets minutes pass, reconnects and checks: trading p
 is continuous to the current minute with no duplicate candles, and an order succeeds after the
 next tick. A second test does the same through a background → foreground cycle. Removing the
 reconnect resync makes both fail.
+
+## ADR-015: UI tests
+
+**Status:** Accepted (Phase 8)
+
+**Context.** The key user journeys must be checked end to end on a device build, without the
+network and without breaking whenever copy or formatting changes.
+
+**Decision.**
+- XCUITests run against the **Mock** environment: `-UITestMode` forces it in any scheme, and the
+  `PaperTrader-Mock` scheme uses the same test plan (Default + Thread Sanitizer). Each test launches
+  with `-ResetState` (except the relaunch step) and pins `-AppleLanguages (en) -AppleLocale en_US`
+  so formatted amounts are predictable.
+- Elements are found **only by accessibility identifier**, never by visible text. Values are read
+  from the element's accessibility *value*; balance rows and `LabeledValue` are now single
+  accessibility elements (label = title, value = amount), which also reads better in VoiceOver.
+  Tabs are selected by position.
+- `PaperTraderScreens` wraps the identifiers in small, intention-revealing steps (open the trade
+  sheet, enter an amount, review and confirm, read a balance), so each test reads as a user flow.
+- **Dropping the feed:** the Mock environment shows a Developer section in Settings with a
+  "Simulate connection drop" switch (`settings.simulateDrop`), backed by a `ConnectionSimulating`
+  port that only `ReplayMarketStream` implements. Live builds never show it.
+- **Settling:** in UI-test mode UIKit animations are off and decorative motion (background drift,
+  price flash, skeleton pulse) is paused through an `allowsDecorativeMotion` environment value, so
+  XCUITest isn't waiting on endless animations between steps.
+- Amounts that depend on the synthetic price (e.g. USD after a $1,000 buy) are checked by range,
+  not exact value.
+
+**Consequences.** Five flows are covered: launch shows $10,000.00 and a chart; a $1,000 buy updates
+balances and adds one history row; selling Max returns BTC to 0; the offline banner appears (and
+trading pauses) when the feed drops, and clears when it returns; balances and history survive a
+relaunch. They passed five iterations in a row, and take under 30 s each even under Thread
+Sanitizer.
