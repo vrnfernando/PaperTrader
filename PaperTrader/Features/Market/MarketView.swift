@@ -34,6 +34,7 @@ extension TradeViewModel: Identifiable {
 
 /// The Market screen for given values, so every state can be previewed.
 struct MarketContent: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let price: Price?
     let direction: PriceDirection
     let stats: MarketStats?
@@ -83,7 +84,7 @@ struct MarketContent: View {
                     .minimumScaleFactor(0.5)
                     .lineLimit(1)
                     .priceFlash(price, direction: direction)
-                    .contentTransition(.numericText())
+                    .contentTransition(reduceMotion ? .identity : .numericText())
                     .accessibilityLabel(priceAccessibilityLabel)
                     .accessibilityIdentifier("market.price")
                 if let stats {
@@ -234,7 +235,7 @@ struct OHLCTooltip: View {
     }
 
     private func row(_ label: String, _ price: Price) -> some View {
-        Text("\(label) \(Formatters.usd(price))").font(.caption2.weight(.medium)).monospacedDigit()
+        Text(verbatim: "\(label) \(Formatters.usd(price))").font(.caption2.weight(.medium)).monospacedDigit()
     }
 }
 

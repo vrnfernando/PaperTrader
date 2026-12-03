@@ -85,6 +85,53 @@ final class ControlledObservePortfolio: ObservePortfolioUseCase {
     }
 }
 
+/// Device authentication with a scripted answer.
+final class StubAuthenticator: DeviceAuthenticating {
+    private struct State {
+        var availability: DeviceAuthAvailability
+        var succeeds: Bool
+        var requests = 0
+    }
+
+    private let state: Locked<State>
+
+    init(availability: DeviceAuthAvailability = .faceID, succeeds: Bool = true) {
+        state = Locked(State(availability: availability, succeeds: succeeds))
+    }
+
+    var requestCount: Int { state.current.requests }
+
+    func setSucceeds(_ succeeds: Bool) {
+        state.withLock { $0.succeeds = succeeds }
+    }
+
+    func availability() -> DeviceAuthAvailability { state.current.availability }
+
+    func authenticate(reason _: String) async -> Bool {
+        state.withLock {
+            $0.requests += 1
+            return $0.succeeds
+        }
+    }
+}
+
+final class StubLedgerRecoverer: LedgerRecovering {
+    private let calls = Locked(0)
+    private let error: MockError?
+
+    init(error: MockError? = nil) {
+        self.error = error
+    }
+
+    var callCount: Int { calls.current }
+
+    func rebuildWalletFromLedger() async throws -> Wallet {
+        calls.withLock { $0 += 1 }
+        if let error { throw error }
+        return .initial
+    }
+}
+
 extension TestData {
     static func tick(_ priceText: String, id: Int64 = 1, receivedAt: Duration) throws -> PriceTick {
         PriceTick(

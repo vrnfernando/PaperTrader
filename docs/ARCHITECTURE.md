@@ -72,7 +72,9 @@ Transport errors are `NetworkError` (Core); the data source maps them to `Market
 | `PaperTrader-Mock` | Mock | `mock` | Bundled fixtures + replayed stream |
 | (archive) | Release | `live` | Binance REST + WebSocket |
 
-`-UITestMode` forces `mock`; `-ResetState` wipes persisted state on launch (ADR-003).
+`-UITestMode` forces `mock`; `-ResetState` wipes persisted state on launch (ADR-003). In the Mock
+environment (DEBUG builds) `-SimulateOffline`, `-SimulateStalePrice`, `-SimulateRateLimit` and
+`-SimulateGeoBlock` exercise the failure paths (ADR-014).
 
 ## Source layout
 
@@ -113,6 +115,17 @@ Each screen is a `View` plus a `@MainActor @Observable` ViewModel owned as `@Sta
 state enum and a `run()` started from `.task {}` (ADR-013). `RootView` is a `TabView` (Market,
 Portfolio, History, Settings); Trade opens as a sheet from Market. Price ticks are coalesced and
 published on a display timer; Buy/Sell need a connected stream and a fresh quote.
+
+`AppViewModel` sits above the tabs and owns launch, background/foreground, app lock and ledger
+recovery (ADR-014):
+
+```mermaid
+stateDiagram-v2
+    [*] --> Active: launch (seed, verify seal, start stream)
+    Active --> Background: stop stream, lock if enabled
+    Background --> Active: start stream, ask to unlock
+    Active --> Active: .connected → backfill chart + refresh 24h stats
+```
 
 ## Testing
 

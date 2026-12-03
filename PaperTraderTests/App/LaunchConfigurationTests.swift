@@ -64,4 +64,21 @@ final class LaunchConfigurationTests: XCTestCase {
 
         XCTAssertNotNil(AppEnvironment(rawValue: raw), "Unexpected APP_ENV value: \(raw)")
     }
+
+    func testSimulationsApplyOnlyToTheMockEnvironment() {
+        let arguments = ["-SimulateOffline", "-SimulateRateLimit", "-SomethingElse"]
+        let mock = LaunchConfiguration.resolve(
+            infoDictionary: ["AppEnvironment": "mock"],
+            arguments: arguments,
+            processEnvironment: [:]
+        )
+        let live = LaunchConfiguration.resolve(
+            infoDictionary: ["AppEnvironment": "live"],
+            arguments: arguments,
+            processEnvironment: [:]
+        )
+
+        XCTAssertEqual(mock.simulations, [.offline, .rateLimited])
+        XCTAssertTrue(live.simulations.isEmpty)
+    }
 }

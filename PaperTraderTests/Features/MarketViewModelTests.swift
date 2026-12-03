@@ -14,7 +14,14 @@ final class MarketViewModelTests: XCTestCase {
     }
 
     private func makeModel() -> MarketViewModel {
-        MarketViewModel(loadChart: loader, marketData: marketData, stream: stream, clock: clock, displayInterval: nil)
+        MarketViewModel(
+            loadChart: loader,
+            backfill: DefaultBackfillChartUseCase(repository: marketData, clock: clock),
+            marketData: marketData,
+            stream: stream,
+            clock: clock,
+            displayInterval: nil
+        )
     }
 
     // MARK: Chart state transitions
@@ -151,5 +158,103 @@ final class MarketViewModelTests: XCTestCase {
         try await waitForPendingLoads(1)
         stream.send(.connected)
         try await waitUntil("connected") { await model.connection == .connected }
+    }
+
+    // MARK: Reconnect
+
+    private func loadedModel(closes: [String] = ["100", "101"]) async throws -> (MarketViewModel, CandleSeries) {
+        let model = makeModel()
+        let series = try TestData.series(closes: closes)
+        model.select(.oneMinute)
+        try await waitForPendingLoads(1)
+        loader.respond(.oneMinute, with: .success(ChartData(interval: .oneMinute, series: series, freshness: .live)))
+        try await waitUntil("loaded") { await model.chartState == .loaded(series) }
+        return (model, series)
+    }
+
+    private func sampleStats() throws -> MarketStats {
+        MarketStats(
+            lastPrice: try price("60000"),
+            priceChangePercent: try dec("1.5"),
+            highPrice: try price("61000"),
+            lowPrice: try price("59000"),
+            volume: try btc("10"),
+            updatedAt: TestData.referenceDate
+        )
+    }
+
+    func testReconnectBackfillsTheChartAndRefreshesStats() async throws {
+        let (model, series) = try await loadedModel()
+        let fill = try [TestData.candle(minute: 1, close: "105"), TestData.candle(minute: 2, close: "106")]
+        let stats = try sampleStats()
+        marketData.state.withLock {
+            $0.backfillOutcome = .success(fill)
+            $0.stats = stats
+        }
+
+        model.apply(connection: .reconnecting(attempt: 1))
+        model.apply(connection: .connected)
+
+        try await waitUntil("backfilled") { await model.chartState.series?.candles.count == 3 }
+        try await waitUntil("stats") { await model.stats == stats }
+        XCTAssertEqual(marketData.state.current.backfillRequests.map(\.since), [series.lastOpenTime].compactMap { $0 })
+        XCTAssertEqual(model.chartState.series?.candles.map(\.close), try ["100", "105", "106"].map { try price($0) })
+    }
+
+    func testOnlyATransitionToConnectedResyncs() async throws {
+        let (model, _) = try await loadedModel()
+        model.apply(connection: .connected)
+        let marketData = marketData
+        try await waitUntil("first resync") { marketData.state.current.backfillRequests.count == 1 }
+
+        model.apply(connection: .connected)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(marketData.state.current.backfillRequests.count, 1)
+    }
+
+    func testStaleChartBecomesLiveAfterBackfill() async throws {
+        let model = makeModel()
+        let series = try TestData.series(closes: ["100"])
+        model.select(.oneMinute)
+        try await waitForPendingLoads(1)
+        let data = ChartData(interval: .oneMinute, series: series, freshness: .cached(since: TestData.referenceDate))
+        loader.respond(.oneMinute, with: .success(data))
+        try await waitUntil("stale") { await model.chartState == .stale(series, since: TestData.referenceDate) }
+
+        model.apply(connection: .connected)
+
+        try await waitUntil("live again") {
+            if case .loaded = await model.chartState { return true }
+            return false
+        }
+    }
+
+    func testFailedChartReloadsOnReconnect() async throws {
+        let model = makeModel()
+        model.select(.oneMinute)
+        try await waitForPendingLoads(1)
+        loader.respond(.oneMinute, with: .failure(MarketDataError.offline))
+        try await waitUntil("failed") {
+            if case .failed = await model.chartState { return true }
+            return false
+        }
+
+        model.apply(connection: .connected)
+
+        XCTAssertEqual(model.chartState, .loading)
+        let loader = loader
+        try await waitUntil("reload") { loader.requests.count == 2 }
+    }
+
+    func testFailedBackfillKeepsTheChart() async throws {
+        let (model, series) = try await loadedModel()
+        marketData.state.withLock { $0.backfillOutcome = .failure(.offline) }
+
+        model.apply(connection: .connected)
+        let marketData = marketData
+        try await waitUntil("attempted") { marketData.state.current.backfillRequests.count == 1 }
+        try await Task.sleep(for: .milliseconds(20))
+
+        XCTAssertEqual(model.chartState, .loaded(series))
     }
 }

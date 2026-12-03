@@ -153,6 +153,10 @@ struct PreviewMarketData: MarketDataRepository {
         PreviewData.market.history(interval: interval, limit: limit, now: .now)
     }
 
+    func candles(interval: CandleInterval, since start: Date, limit: Int) async throws -> [Candle] {
+        PreviewData.market.history(interval: interval, limit: limit, now: .now).filter { $0.openTime >= start }
+    }
+
     func cachedCandles(interval _: CandleInterval) async -> CachedCandles? { nil }
     func stats24h() async throws -> MarketStats { PreviewData.stats }
     func latestPrice() async throws -> Price { PreviewData.price }

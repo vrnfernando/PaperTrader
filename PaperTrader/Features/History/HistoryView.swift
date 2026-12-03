@@ -69,7 +69,8 @@ struct SideBadge: View {
     let side: OrderSide
 
     var body: some View {
-        Text(side == .buy ? String(localized: "BUY") : String(localized: "SELL"))
+        Text(side == .buy ? String(localized: "Buy") : String(localized: "Sell"))
+            .textCase(.uppercase)
             .font(.caption2.weight(.heavy))
             .padding(.horizontal, 8)
             .padding(.vertical, 4)

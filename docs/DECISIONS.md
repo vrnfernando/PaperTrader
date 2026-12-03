@@ -416,3 +416,48 @@ still supporting iOS 17. Previews and UI tests need a market that moves without 
 or offline price; screens and previews run fully offline. ViewModel tests cover state
 transitions, the throttle, validation messages, the stale/offline guard, the confirmation flow and
 interval-switch cancellation.
+
+## ADR-014: Resilience, lifecycle and app lock
+
+**Status:** Accepted (Phase 7)
+
+**Context.** The app must survive dropped connections, silent sockets and trips to the
+background without showing a chart with holes, a price that is no longer live, or letting a
+stale quote reach an order. Phase 3 made the stream reconnect; the screens still had to catch up.
+
+**Decision.**
+- **Backfill on every (re)connect.** `MarketViewModel` watches the connection state; each
+  transition to `.connected` (first connect, reconnect, return from background) runs `resync()`:
+  `BackfillChartUseCase` fetches klines from the chart's last `openTime` *inclusive* (so the
+  formerly forming candle is replaced by its final version) and merges them by `openTime`. A gap
+  longer than one REST page (1,000 candles) replaces the series with fresh history instead, so the
+  result never has a hole. The 24-hour stats are refetched at the same time. A cached (stale)
+  chart becomes live after a successful backfill; a failed chart reloads. Backfilled candles are
+  also merged into the SwiftData cache.
+- **Lifecycle.** `AppViewModel` (above the tabs) maps `ScenePhase` to `AppPhase`. Background closes
+  the socket (`stream.stop()`); active again calls `stream.start()`, whose `.connected` drives the
+  resync above. Phase changes run through a serial queue so a fast background → active can never
+  start the stream before the previous stop has finished. `.inactive` (Control Center, the Face ID
+  sheet) changes nothing.
+- **Trading while disconnected** stays disabled by the existing guards: the Trade sheet needs a
+  connected stream and a quote younger than 5 s, and the engine re-checks both at execution.
+- **App lock.** `DeviceAuthenticating` wraps `LocalAuthentication` with
+  `.deviceOwnerAuthentication` (biometrics with passcode fallback). When enabled (flag in
+  Keychain, ADR-011) the app locks at launch and on entering the background, and asks to unlock
+  when it becomes active; a full-screen cover hides balances meanwhile. Turning the lock on needs
+  a device passcode and one successful authentication, so users can't lock themselves out by
+  mistake. UI tests never lock.
+- **Ledger recovery.** On launch the ledger seal is verified; a mismatch shows an alert offering
+  to rebuild balances from the ledger (through the engine's queue) or to reset the account.
+- **Debug simulations** (Mock environment, DEBUG builds only): `-SimulateOffline`,
+  `-SimulateStalePrice`, `-SimulateRateLimit`, `-SimulateGeoBlock`.
+- **Accessibility and localization.** Balances and %-chips reflow at accessibility text sizes;
+  numeric transitions respect Reduce Motion; users pick Dark (default), Light or System. All
+  user-facing strings live in an English `Localizable.xcstrings` (plus `InfoPlist.xcstrings` for the
+  Face ID prompt); non-language strings use `Text(verbatim:)`.
+
+**Consequences.** An integration test over the real view models, engine, repository and Mock
+market drops the connection, lets minutes pass, reconnects and checks: trading paused, the chart
+is continuous to the current minute with no duplicate candles, and an order succeeds after the
+next tick. A second test does the same through a background → foreground cycle. Removing the
+reconnect resync makes both fail.

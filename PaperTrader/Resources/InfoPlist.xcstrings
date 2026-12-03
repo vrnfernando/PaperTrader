@@ -1,0 +1,18 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSFaceIDUsageDescription": {
+      "comment": "Shown when the app asks to use Face ID for App Lock.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PaperTrader uses Face ID to unlock the app when App Lock is on."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

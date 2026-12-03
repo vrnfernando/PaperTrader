@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct PaperTraderApp: App {
     @State private var container = AppContainer(configuration: .current)
+    @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.dark
 
     var body: some Scene {
         WindowGroup {
@@ -11,7 +12,7 @@ struct PaperTraderApp: App {
                 Color.clear
             } else {
                 RootView(container: container)
-                    .preferredColorScheme(.dark)
+                    .preferredColorScheme(appearance.colorScheme)
             }
         }
     }

@@ -17,6 +17,8 @@ actor ReplayMarketStream: LiveMarketStream {
     private var tickCount = 0
     /// While `true` the stream reports `.offline` and emits nothing (UI tests and demos).
     private var isDropped = false
+    /// While `true` the stream stays connected but sends no ticks, so quotes go stale.
+    private var isSilent = false
 
     init(
         market: SyntheticMarket,
@@ -61,9 +63,14 @@ actor ReplayMarketStream: LiveMarketStream {
         states.yield(dropped ? .offline : .connected)
     }
 
+    /// Simulates a socket that is open but silent.
+    func setSilent(_ silent: Bool) {
+        isSilent = silent
+    }
+
     /// Emits one tick and the updates that follow from it. Called by the timer, or by tests.
     func step() {
-        guard !isDropped else { return }
+        guard !isDropped, !isSilent else { return }
         let now = clock.now
         let tick = market.nextTick(receivedAt: clock.uptime, at: now)
         ticks.yield(tick)
@@ -84,22 +91,28 @@ actor ReplayMarketStream: LiveMarketStream {
 struct MockMarketDataSource: MarketDataRemoteSource {
     let market: SyntheticMarket
     let clock: any Clock
+    /// When set, every request fails with this error (the 429 / 451 simulations).
+    var failure: MarketDataError?
 
     func candles(interval: CandleInterval, limit: Int, startTime: Date?) async throws -> [Candle] {
+        if let failure { throw failure }
         let history = market.history(interval: interval, limit: limit, now: clock.now)
         guard let startTime else { return history }
         return history.filter { $0.openTime >= startTime }
     }
 
     func stats24h() async throws -> MarketStats {
-        market.stats(at: clock.now)
+        if let failure { throw failure }
+        return market.stats(at: clock.now)
     }
 
     func latestPrice() async throws -> Price {
-        market.currentPrice
+        if let failure { throw failure }
+        return market.currentPrice
     }
 
     func symbolRules() async throws -> SymbolRules {
+        if let failure { throw failure }
         guard let rules = BundledSymbolRules.load() else { throw MarketDataError.invalidResponse }
         return rules
     }

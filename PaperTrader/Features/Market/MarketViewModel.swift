@@ -30,6 +30,7 @@ final class MarketViewModel {
     private(set) var connection: StreamConnectionState = .idle
 
     @ObservationIgnored private let loadChart: any LoadChartUseCase
+    @ObservationIgnored private let backfill: any BackfillChartUseCase
     @ObservationIgnored private let marketData: any MarketDataRepository
     @ObservationIgnored private let stream: any LiveMarketStream
     @ObservationIgnored private let clock: any Clock
@@ -38,11 +39,13 @@ final class MarketViewModel {
     /// The newest tick, kept at full rate; published to `price` by `flushDisplay()`.
     @ObservationIgnored private var pendingTick: PriceTick?
     @ObservationIgnored private var chartTask: Task<Void, Never>?
+    @ObservationIgnored private var resyncTask: Task<Void, Never>?
     @ObservationIgnored private var chartGeneration = 0
 
     /// `displayInterval: nil` turns the display timer off; tests call `flushDisplay()`.
     init(
         loadChart: any LoadChartUseCase,
+        backfill: any BackfillChartUseCase,
         marketData: any MarketDataRepository,
         stream: any LiveMarketStream,
         clock: any Clock,
@@ -50,6 +53,7 @@ final class MarketViewModel {
         displayInterval: Duration? = .milliseconds(125)
     ) {
         self.loadChart = loadChart
+        self.backfill = backfill
         self.marketData = marketData
         self.stream = stream
         self.clock = clock
@@ -81,6 +85,8 @@ final class MarketViewModel {
         _ = await seeded
         chartTask?.cancel()
         chartTask = nil
+        resyncTask?.cancel()
+        resyncTask = nil
     }
 
     /// Switches the chart interval: cancels the previous load and its live updates, shows the
@@ -138,7 +144,43 @@ final class MarketViewModel {
     }
 
     func apply(connection state: StreamConnectionState) {
+        let regained = state.isConnected && !connection.isConnected
         connection = state
+        if regained { resync() }
+    }
+
+    /// Runs on every (re)connect, including returning to the foreground: fills the chart gap
+    /// left while disconnected and refreshes the 24-hour stats.
+    func resync() {
+        resyncTask?.cancel()
+        let generation = chartGeneration
+        let interval = interval
+        let lastOpenTime: Date?
+        switch chartState {
+        case .loading:
+            // The load in flight already covers up to now.
+            lastOpenTime = nil
+        case .failed:
+            select(interval)
+            lastOpenTime = nil
+        case .loaded(let series), .stale(let series, _):
+            lastOpenTime = series.lastOpenTime
+        }
+        let needsBackfill = chartState.series != nil
+        resyncTask = Task { [backfill, marketData] in
+            async let refreshedStats = try? marketData.stats24h()
+            if needsBackfill {
+                do {
+                    let fill = try await backfill.execute(interval: interval, lastOpenTime: lastOpenTime)
+                    if !Task.isCancelled, generation == self.chartGeneration, let current = self.chartState.series {
+                        self.chartState = .loaded(fill.applied(to: current))
+                    }
+                } catch {
+                    Log.app.notice("Chart backfill failed: \(String(describing: error), privacy: .public)")
+                }
+            }
+            if let value = await refreshedStats, !Task.isCancelled { self.stats = value }
+        }
     }
 
     func apply(candle: Candle) {

@@ -12,10 +12,12 @@ struct AppServices: Sendable {
     let portfolio: SwiftDataPortfolioRepository
     let engine: TradingEngine
     let secureSettings: SecureSettings
+    let authenticator: any DeviceAuthenticating
     /// Present in the Mock environment, for simulating connection drops.
     let replayStream: ReplayMarketStream?
 
     var loadChart: any LoadChartUseCase { DefaultLoadChartUseCase(repository: marketData) }
+    var backfillChart: any BackfillChartUseCase { DefaultBackfillChartUseCase(repository: marketData, clock: clock) }
     var executeOrder: any ExecuteMarketOrderUseCase { DefaultExecuteMarketOrderUseCase(executor: engine) }
     var resetAccount: any ResetAccountUseCase { DefaultResetAccountUseCase(resetter: engine) }
     var observePortfolio: any ObservePortfolioUseCase {
@@ -66,13 +68,34 @@ final class AppContainer {
         }
         await services.engine.observeStream(services.stream)
         await services.stream.start()
+        if let replay = services.replayStream {
+            let simulations = configuration.simulations
+            if simulations.contains(.offline) { await replay.setDropped(true) }
+            if simulations.contains(.stalePrice) { await replay.setSilent(true) }
+        }
     }
 
     // MARK: - Factories
 
+    func makeAppViewModel(_ services: AppServices) -> AppViewModel {
+        AppViewModel(
+            dependencies: AppViewModel.Dependencies(
+                prepare: { [weak self] in await self?.start() },
+                stream: services.stream,
+                portfolio: services.portfolio,
+                recoverer: services.engine,
+                resetAccount: services.resetAccount,
+                secureSettings: services.secureSettings,
+                authenticator: services.authenticator
+            ),
+            allowsAppLock: !configuration.isUITestMode
+        )
+    }
+
     func makeMarketViewModel(_ services: AppServices) -> MarketViewModel {
         MarketViewModel(
             loadChart: services.loadChart,
+            backfill: services.backfillChart,
             marketData: services.marketData,
             stream: services.stream,
             clock: services.clock
@@ -102,6 +125,7 @@ final class AppContainer {
         SettingsViewModel(
             resetAccount: services.resetAccount,
             secureSettings: services.secureSettings,
+            authenticator: services.authenticator,
             environment: services.environment
         )
     }
@@ -128,7 +152,10 @@ final class AppContainer {
         var replayStream: ReplayMarketStream?
         if isMock {
             guard let market = SyntheticMarket() else { throw MarketDataError.invalidResponse }
-            remote = MockMarketDataSource(market: market, clock: clock)
+            var source = MockMarketDataSource(market: market, clock: clock)
+            if configuration.simulations.contains(.rateLimited) { source.failure = .rateLimited(retryAfter: .seconds(60)) }
+            if configuration.simulations.contains(.geoBlocked) { source.failure = .regionRestricted }
+            remote = source
             let replay = ReplayMarketStream(market: market, clock: clock)
             replayStream = replay
             stream = replay
@@ -152,6 +179,7 @@ final class AppContainer {
             portfolio: portfolio,
             engine: engine,
             secureSettings: SecureSettings(keychain: keychain),
+            authenticator: LocalDeviceAuthenticator(),
             replayStream: replayStream
         )
     }
