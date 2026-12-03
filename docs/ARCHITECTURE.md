@@ -92,11 +92,12 @@ PaperTrader/
 │   └── Security/             # KeychainStore protocol + impl
 ├── Domain/
 │   ├── Entities/  ValueObjects/  Errors/  Repositories/  UseCases/
-│   └── Services/             # Clock, TradingConfig, OrderPlanner, CostBasis, CandleSeries, OrderSizing
+│   └── Services/             # Clock, TradingConfig, OrderPlanner, CostBasis, CandleSeries, OrderSizing, LedgerReplay
 ├── Data/
 │   ├── Remote/REST/  Remote/Stream/   # Stream: BinanceStreamClient actor, event DTOs, sequencer
-│   ├── Local/SwiftData/  Local/Keychain/
-│   └── Repositories/
+│   ├── Local/SwiftData/      # Schema V1, migration plan, PortfolioStore / MarketCacheStore (@ModelActor)
+│   ├── Local/Keychain/       # HMACLedgerSigner, SecureSettings
+│   └── Repositories/         # SwiftDataPortfolioRepository, BinanceMarketDataRepository
 ├── Features/                 # Market, Trade, Portfolio, History, Settings
 ├── DesignSystem/             # GlassCard, buttons, colors, typography, haptics, PriceFlash
 └── Resources/                # Assets, Localizable.xcstrings, bundled exchangeInfo fallback
