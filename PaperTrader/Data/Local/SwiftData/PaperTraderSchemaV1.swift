@@ -168,10 +168,18 @@ enum PaperTraderMigrationPlan: SchemaMigrationPlan {
 enum PersistenceStack {
     /// `inMemory` containers are private to the caller: each gets a unique name.
     static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {
-        let schema = Schema(versionedSchema: PaperTraderSchemaV1.self)
-        let configuration = inMemory
-            ? ModelConfiguration(UUID().uuidString, schema: schema, isStoredInMemoryOnly: true)
-            : ModelConfiguration("PaperTrader", schema: schema)
-        return try ModelContainer(for: schema, migrationPlan: PaperTraderMigrationPlan.self, configurations: configuration)
+        inMemory ? try make(ModelConfiguration(UUID().uuidString, schema: schema, isStoredInMemoryOnly: true))
+            : try makeContainer(named: "PaperTrader")
+    }
+
+    /// An on-disk store. The Mock environment uses its own name so it never touches live data.
+    static func makeContainer(named name: String) throws -> ModelContainer {
+        try make(ModelConfiguration(name, schema: schema))
+    }
+
+    private static var schema: Schema { Schema(versionedSchema: PaperTraderSchemaV1.self) }
+
+    private static func make(_ configuration: ModelConfiguration) throws -> ModelContainer {
+        try ModelContainer(for: schema, migrationPlan: PaperTraderMigrationPlan.self, configurations: configuration)
     }
 }

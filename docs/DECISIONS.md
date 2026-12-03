@@ -374,3 +374,45 @@ and another call can run in between and plan against the same balances.
 **Consequences.** 100 concurrent orders, against both a suspending mock and the real SwiftData
 store, never overspend, keep `usd + btc × price` equal to the start minus fees, and leave a ledger
 that replays to the stored wallet with a valid integrity seal.
+
+## ADR-013: UI layer, design system and the Mock market
+
+**Status:** Accepted (Phase 6)
+
+**Context.** The screens must stay smooth while the stream delivers many ticks a second, never let
+a stale or offline price reach the Buy button, and look native on iOS 26 (Liquid Glass) while
+still supporting iOS 17. Previews and UI tests need a market that moves without the network.
+
+**Decision.**
+- **ViewModels** are `@MainActor @Observable final class`, owned by their view as `@State`, built
+  by `AppContainer` factories from use cases and repositories. Each screen has one state enum
+  (`ChartState`, `PortfolioViewModel.State`, `HistoryViewModel.State`, `TradeViewModel.Phase`).
+  Long-running work is a single `run()` called from `.task {}`, so SwiftUI cancels it with the view.
+- **Tick throttle:** ticks are stored at full rate but published to the UI by a display timer
+  (Market 125 ms, Trade 250 ms); the first price shows at once. The timer is injectable
+  (`nil` in tests, which call `flushDisplay()` / `refresh()` directly).
+- **Interval switch:** `select(_:)` cancels the previous load task and bumps a generation counter;
+  a late response or live candle for an older generation is dropped. The live candle subscription
+  is created before the REST load so no update between the two is lost.
+- **Trading guard:** `TradeViewModel.canReview` needs a connected stream, a quote younger than
+  `TradingConfig.maxQuoteAge`, and a successful `OrderPlanner` preview. Market-state problems show
+  in a banner; input problems show inline. Review locks the current quote into an `OrderRequest`;
+  Confirm sends exactly that request, and the engine re-checks freshness at execution time.
+- **Design system:** `glassContainer()` uses `glassEffect` on iOS 26, `ultraThinMaterial` below,
+  and an opaque surface under Reduce Transparency. Up/down always pair color with ▲/▼ glyphs and
+  spoken words; price flash and background motion stop under Reduce Motion; tap targets are ≥ 44 pt.
+- **Chart:** DGCharts `CombinedChartView` (candles + volume) in a `UIViewRepresentable` that updates
+  the last entry in place or appends one, instead of rebuilding the data set on every tick. It
+  stops following the latest candle when the user pans and offers "Jump to now". VoiceOver gets an
+  `AXChartDescriptor` with a summary and Audio Graph data.
+- **Mock environment:** `SyntheticMarket` is a seeded random walk (history generated backwards so
+  it ends at the live price) behind `ReplayMarketStream` and `MockMarketDataSource`. It uses its own
+  store and Keychain service, so it never mixes with live data. Previews use the same market with
+  in-memory repositories (`PreviewData`).
+- `AppContainer` builds services lazily and the app shows an empty scene when hosting unit tests,
+  so tests never open the real store or the network.
+
+**Consequences.** UI updates are bounded regardless of tick rate; the Buy path cannot use a stale
+or offline price; screens and previews run fully offline. ViewModel tests cover state
+transitions, the throttle, validation messages, the stale/offline guard, the confirmation flow and
+interval-switch cancellation.

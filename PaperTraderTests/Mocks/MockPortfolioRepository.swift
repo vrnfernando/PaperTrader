@@ -38,7 +38,9 @@ final class MockPortfolioRepository: PortfolioRepository {
     }
 
     func trades(limit: Int, offset: Int) async throws -> [Trade] {
-        Array(state.current.trades.reversed().dropFirst(offset).prefix(limit))
+        let current = state.current
+        if let error = current.loadError { throw error }
+        return Array(current.trades.reversed().dropFirst(offset).prefix(limit))
     }
 
     func ledger() async throws -> [Trade] {

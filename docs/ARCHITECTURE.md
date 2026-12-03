@@ -83,7 +83,7 @@ PaperTrader/
 ├── App/                      # @main, AppContainer, LaunchConfiguration, scenePhase handling
 ├── Core/
 │   ├── Extensions/
-│   ├── Formatting/           # CurrencyFormatter (USD), BTCFormatter, PercentFormatter
+│   ├── Formatting/           # Formatters (USD, BTC, percent, spoken), AmountParser
 │   ├── Logging/              # os.Logger categories
 │   ├── Networking/           # HTTPClient, Endpoint, RetryPolicy, RateLimiter, HostFailover
 │   ├── WebSocket/            # WebSocketClient protocol + URLSession impl, ReconnectPolicy
@@ -97,14 +97,22 @@ PaperTrader/
 │   ├── Remote/REST/  Remote/Stream/   # Stream: BinanceStreamClient actor, event DTOs, sequencer
 │   ├── Local/SwiftData/      # Schema V1, migration plan, PortfolioStore / MarketCacheStore (@ModelActor)
 │   ├── Local/Keychain/       # HMACLedgerSigner, SecureSettings
-│   └── Repositories/         # SwiftDataPortfolioRepository, BinanceMarketDataRepository
-├── Features/                 # Market, Trade, Portfolio, History, Settings
-├── DesignSystem/             # GlassCard, buttons, colors, typography, haptics, PriceFlash
+│   ├── Repositories/         # SwiftDataPortfolioRepository, BinanceMarketDataRepository
+│   └── Mock/                 # SyntheticMarket, ReplayMarketStream, MockMarketDataSource
+├── Features/                 # Root (TabView, PreviewData), Market (+ DGCharts chart), Trade, Portfolio, History, Settings
+├── DesignSystem/             # Theme, GlassCard/glassContainer, button styles, PriceFlash, status pill, toast
 └── Resources/                # Assets, Localizable.xcstrings, bundled exchangeInfo fallback
 Config/                       # xcconfigs per configuration + Info.plist additions
 PaperTraderTests/             # Domain/ Data/ Features/ Core/ App/ Mocks/ Fixtures/
 PaperTraderUITests/
 ```
+
+## UI layer
+
+Each screen is a `View` plus a `@MainActor @Observable` ViewModel owned as `@State`, with one
+state enum and a `run()` started from `.task {}` (ADR-013). `RootView` is a `TabView` (Market,
+Portfolio, History, Settings); Trade opens as a sheet from Market. Price ticks are coalesced and
+published on a display timer; Buy/Sell need a connected stream and a fresh quote.
 
 ## Testing
 
