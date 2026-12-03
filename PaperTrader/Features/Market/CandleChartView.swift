@@ -17,9 +17,13 @@ struct CandleChartView: UIViewRepresentable {
         Coordinator(isFollowingLatest: $isFollowingLatest, selectedCandle: $selectedCandle)
     }
 
-    func makeUIView(context: Context) -> CombinedChartView {
-        let chart = CombinedChartView()
+    func makeUIView(context: Context) -> PriceChartView {
+        let chart = PriceChartView()
         chart.delegate = context.coordinator
+        chart.onLayout = { [weak coordinator = context.coordinator, weak chart] in
+            guard let coordinator, let chart else { return }
+            coordinator.fitPriceAxis(chart, to: coordinator.currentCandles)
+        }
         chart.drawOrder = [CombinedChartView.DrawOrder.bar.rawValue, CombinedChartView.DrawOrder.candle.rawValue]
         chart.legend.enabled = false
         chart.chartDescription.enabled = false
@@ -31,7 +35,8 @@ struct CandleChartView: UIViewRepresentable {
         chart.doubleTapToZoomEnabled = false
         chart.highlightPerTapEnabled = true
         chart.highlightPerDragEnabled = false
-        chart.autoScaleMinMaxEnabled = true
+        // The price axis is fitted to the visible candles by the coordinator (`fitPriceAxis`).
+        chart.autoScaleMinMaxEnabled = false
         chart.minOffset = 4
 
         let xAxis = chart.xAxis
@@ -50,7 +55,7 @@ struct CandleChartView: UIViewRepresentable {
         return chart
     }
 
-    func updateUIView(_ chart: CombinedChartView, context: Context) {
+    func updateUIView(_ chart: PriceChartView, context: Context) {
         context.coordinator.isFollowingLatest = $isFollowingLatest
         context.coordinator.selectedCandle = $selectedCandle
         context.coordinator.render(series.candles, in: chart, follow: isFollowingLatest)
@@ -91,8 +96,34 @@ struct CandleChartView: UIViewRepresentable {
                 rebuild(newCandles, in: chart)
             }
             if follow {
-                chart.moveViewToX(Double(newCandles.count))
+                // `moveViewToX` places the viewport's *left* edge, so step back one visible width
+                // to keep the newest candle at the right. (Passing the last index left the
+                // y-axis auto-scaling to just the newest candle.)
+                let leftEdge = Double(newCandles.count) - chart.visibleXRange
+                chart.moveViewToX(max(leftEdge, -0.5))
             }
+            fitPriceAxis(chart, to: newCandles)
+        }
+
+        /// Fits the price axis to the candles in view, with a little headroom. Runs after every
+        /// render, pan, zoom and layout: before its first layout the chart has no size and defers
+        /// `moveViewToX`, so a fit made then would cover the wrong candles and clip the real ones.
+        func fitPriceAxis(_ chart: BarLineChartViewBase, to candles: [Candle]) {
+            guard !candles.isEmpty else { return }
+            let from = max(0, Int(chart.lowestVisibleX.rounded(.down)))
+            let to = min(candles.count - 1, Int(chart.highestVisibleX.rounded(.up)))
+            guard from <= to else { return }
+            let visible = candles[from...to]
+            guard let low = visible.map(\.low).min(), let high = visible.map(\.high).max() else { return }
+            let lowValue = Self.double(low.value)
+            let highValue = Self.double(high.value)
+            let padding = max((highValue - lowValue) * 0.08, highValue * 0.0005)
+            let minimum = lowValue - padding
+            let maximum = highValue + padding
+            guard chart.rightAxis.axisMinimum != minimum || chart.rightAxis.axisMaximum != maximum else { return }
+            chart.rightAxis.axisMinimum = minimum
+            chart.rightAxis.axisMaximum = maximum
+            chart.notifyDataSetChanged()
         }
 
         /// Same history with the last candle updated, or exactly one candle appended.
@@ -179,6 +210,7 @@ struct CandleChartView: UIViewRepresentable {
         }
 
         fileprivate var lastIndex: Int { candles.count - 1 }
+        var currentCandles: [Candle] { candles }
     }
 }
 
@@ -201,8 +233,19 @@ extension CandleChartView.Coordinator: @preconcurrency ChartViewDelegate {
 
     private func updateFollowing(_ chartView: ChartViewBase) {
         guard let chart = chartView as? BarLineChartViewBase else { return }
+        fitPriceAxis(chart, to: currentCandles)
         let following = chart.highestVisibleX >= Double(lastIndex) - 0.5
         if isFollowingLatest.wrappedValue != following { isFollowingLatest.wrappedValue = following }
+    }
+}
+
+/// A combined chart that reports layout, so the price axis can be refitted once it has a size.
+final class PriceChartView: CombinedChartView {
+    var onLayout: (@MainActor () -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?()
     }
 }
 

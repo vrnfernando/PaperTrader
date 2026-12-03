@@ -160,6 +160,25 @@ final class MarketViewModelTests: XCTestCase {
         try await waitUntil("connected") { await model.connection == .connected }
     }
 
+    func testReturningToTheScreenKeepsTheChartLive() async throws {
+        let model = makeModel()
+        let series = try TestData.series(closes: ["100", "101"])
+        let first = Task { await model.run() }
+        try await waitForPendingLoads(1)
+        loader.respond(.oneMinute, with: .success(ChartData(interval: .oneMinute, series: series, freshness: .live)))
+        try await waitUntil("loaded") { await model.chartState == .loaded(series) }
+
+        // The view disappears and reappears: the old run winds down after the new one starts.
+        first.cancel()
+        let second = Task { await model.run() }
+        defer { second.cancel() }
+        await first.value
+
+        stream.send(try TestData.candle(minute: 1, close: "105", isClosed: false))
+        try await waitUntil("live update") { await model.chartState.series?.candles.last?.close == (try? price("105")) }
+        XCTAssertEqual(loader.requests.count, 1)
+    }
+
     // MARK: Reconnect
 
     private func loadedModel(closes: [String] = ["100", "101"]) async throws -> (MarketViewModel, CandleSeries) {

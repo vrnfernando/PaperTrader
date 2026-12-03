@@ -41,6 +41,8 @@ final class MarketViewModel {
     @ObservationIgnored private var chartTask: Task<Void, Never>?
     @ObservationIgnored private var resyncTask: Task<Void, Never>?
     @ObservationIgnored private var chartGeneration = 0
+    /// Counts `run()` calls, so a run that is winding down never stops the work of a newer one.
+    @ObservationIgnored private var runGeneration = 0
 
     /// `displayInterval: nil` turns the display timer off; tests call `flushDisplay()`.
     init(
@@ -63,6 +65,8 @@ final class MarketViewModel {
 
     /// Consumes the live feed until cancelled. Call from `.task {}`.
     func run() async {
+        runGeneration += 1
+        let generation = runGeneration
         if chartTask == nil { select(interval) }
         let ticks = stream.priceTicks()
         let statsUpdates = stream.statsUpdates()
@@ -83,6 +87,9 @@ final class MarketViewModel {
             }
         }
         _ = await seeded
+        // SwiftUI starts the next `.task` before the cancelled one has finished, e.g. when the
+        // user returns to the tab. Only the newest run may stop the chart.
+        guard generation == runGeneration else { return }
         chartTask?.cancel()
         chartTask = nil
         resyncTask?.cancel()

@@ -494,3 +494,35 @@ balances and adds one history row; selling Max returns BTC to 0; the offline ban
 trading pauses) when the feed drops, and clears when it returns; balances and history survive a
 relaunch. They passed five iterations in a row, and take under 30 s each even under Thread
 Sanitizer.
+
+---
+
+## ADR-016: Chart price axis and Market screen lifetime
+
+**Status:** Accepted (Phase 9)
+
+**Context.** While taking the release screenshots, two Market screen bugs showed up that tests
+had not caught:
+1. The chart sometimes drew only the newest one or two candles, with a price axis spanning just
+   their range. DGCharts' `autoScaleMinMaxEnabled` rescales the axis at draw time. On a newly
+   created chart the first render runs before layout, when the view has no size, so DGCharts
+   defers `moveViewToX` until layout. Any fit made then covers the wrong candles, and the real
+   ones are clipped.
+2. After leaving the Market tab and coming back, the chart could stay on its loading skeleton, or
+   stop receiving live candles. SwiftUI starts the new `.task` before the cancelled one has
+   finished. The old `run()` then cancelled the chart task that the new `run()` had just started.
+
+**Decision.**
+- Turn off DGCharts auto-scaling. The coordinator fits the right (price) axis to the high and low
+  of the candles in view, plus 8 % padding, after every render, pan and zoom. It also fits again
+  in `layoutSubviews` of a small `CombinedChartView` subclass (`PriceChartView`), so the first fit
+  after layout is correct. A fit that would not change the axis does nothing.
+- `moveViewToX` gets the viewport's *left* edge (`count − visibleXRange`), so following the latest
+  candle keeps it at the right edge.
+- `MarketViewModel.run()` numbers each call. Only the newest run may cancel the chart and resync
+  tasks when it ends. A regression test cancels one run and starts another straight away, then
+  checks that live candles still arrive and that the chart is not reloaded.
+
+**Consequences.** The axis always matches what is on screen, including after interval switches,
+reconnects, backfills and tab changes. The fit walks at most the visible window (≤ 120 candles), so
+it stays cheap even on every layout pass. Volume keeps its own hidden left axis.
