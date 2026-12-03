@@ -124,3 +124,76 @@ planned folder is copied into the bundle, which fails the build with "Multiple c
 that adds its first source file. No placeholder files.
 
 **Consequences.** Early phases show only part of the tree; the documented layout is the reference.
+
+---
+
+## ADR-006: Money precision, rounding and fees
+
+**Status:** Accepted (Phase 1)
+
+**Context.** Prices have 2 decimals (tickSize 0.01) and quantities 5 (stepSize 0.00001), so a
+notional like `60512.34 × 0.00412 = 249.3108408` has 7. The brief asks for half-up cents and also
+says to keep full precision and round only for display. A fee rate must be configurable.
+
+**Decision.**
+- Domain amounts are `Decimal` inside value types: `Money` (signed USD), `BTCAmount` (non-negative,
+  truncated to 1 satoshi), `Price` (strictly positive). Cross-unit maths is only possible through
+  typed operators (`Price × BTCAmount → Money`).
+- Wallet balances, notionals and fees are stored at **full precision**. `Money.roundedToCents`
+  (half-up, i.e. half away from zero) is used only for display. This keeps the conservation
+  invariant `value before = value after + fee` exact.
+- Quantities are always rounded **down** to `stepSize`. A USD-sized buy solves
+  `qty × price × (1 + feeRate) ≤ spend`, so the fee fits inside the amount the user typed.
+- Fees are charged **in USD on both sides** (added to a buy's cost, deducted from a sell's
+  proceeds). BTC balances therefore stay exact multiples of `stepSize`, which is what lets "sell
+  Max" leave exactly 0 BTC.
+- Tests never write `Decimal` float literals (they go through `Double`); they parse strings with
+  the `en_US_POSIX` locale.
+- Persistence format (string vs scaled integer) is decided in Phase 4.
+
+**Consequences.** No rounding drift between ledger and wallet. The UI must round for display.
+
+---
+
+## ADR-007: Injected `Clock` with a monotonic `uptime`
+
+**Status:** Accepted (Phase 1)
+
+**Context.** Quote freshness ("no older than 5 s") must ignore wall-clock changes and must keep
+counting while the app is suspended. Tests need to control time.
+
+**Decision.** The Domain `Clock` protocol exposes `now: Date` (timestamps) and `uptime: Duration`
+(monotonic, for ages). `SystemClock` measures `uptime` with `ContinuousClock` from one
+process-wide origin, so values from different instances compare, and sleep time is included.
+The protocol keeps the name the brief uses; it shadows `Swift.Clock` inside the module, which is
+written out in full where the standard-library protocol is meant. A quote whose age is negative is
+treated as stale.
+
+**Consequences.** Freshness is immune to clock skew; tests use `FixedClock` and never sleep.
+
+---
+
+## ADR-008: Pure order planning behind a `TradeExecuting` boundary
+
+**Status:** Accepted (Phase 1)
+
+**Context.** The trading engine (Phase 5) must be an actor that serializes orders, de-duplicates
+`clientOrderId`s and saves atomically. The validation chain and the arithmetic should be testable
+without any of that.
+
+**Decision.**
+- `OrderPlanner` is a pure value type: given an `OrderRequest`, a `Wallet`, `SymbolRules`,
+  `TradingConfig` and a `MarketContext`, it runs the five checks in the specified order and returns
+  an `ExecutionPlan` (the `Trade` plus the resulting `Wallet`) or a typed `TradingError`.
+- `ExecuteMarketOrderUseCase` depends on a `TradeExecuting` protocol. The `TradingEngine` actor will
+  implement it, owning the planner, idempotency and the atomic save.
+- Refinements to the brief's illustrative protocols: stream accessors are methods that return a
+  new subscriber stream on every call (an `AsyncStream` has a single consumer, so a shared property
+  would split elements between consumers); `PortfolioRepository` adds `ledger()` (oldest first,
+  for cost basis), snapshot access and a `changes()` stream; `MarketDataRepository` adds
+  `cachedCandles(interval:)` for the offline chart.
+- P&L naming: `Portfolio.totalPnL` is `totalValue − initialCapital` (the brief's
+  "unrealizedPnL" formula). `unrealizedPnL` is the mark-to-market gain on BTC still held, so
+  `totalPnL = realizedPnL + unrealizedPnL`, which is unit-tested.
+
+**Consequences.** The engine in Phase 5 is thin orchestration around a heavily tested core.

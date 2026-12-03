@@ -23,11 +23,13 @@
         }
       ]
     },
+    "defaultTestExecutionTimeAllowance": 60,
     "targetForVariableExpansion": {
       "containerPath": "container:PaperTrader.xcodeproj",
       "identifier": "C54FCE6730C157F300B6F169",
       "name": "PaperTrader"
-    }
+    },
+    "testTimeoutsEnabled": true
   },
   "testTargets": [
     {
