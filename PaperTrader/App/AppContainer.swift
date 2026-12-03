@@ -126,7 +126,8 @@ final class AppContainer {
             resetAccount: services.resetAccount,
             secureSettings: services.secureSettings,
             authenticator: services.authenticator,
-            environment: services.environment
+            environment: services.environment,
+            connectionSimulator: services.replayStream
         )
     }
 
@@ -196,3 +197,5 @@ final class AppContainer {
         )
     }
 }
+
+extension ReplayMarketStream: ConnectionSimulating {}

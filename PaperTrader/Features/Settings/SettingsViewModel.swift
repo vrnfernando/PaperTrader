@@ -1,6 +1,12 @@
 import Foundation
 import Observation
 
+/// Makes the market connection drop on demand. Only the Mock environment provides one, for
+/// demos and UI tests.
+protocol ConnectionSimulating: Sendable {
+    func setDropped(_ dropped: Bool) async
+}
+
 /// The Settings screen: reset account, app lock preference, about.
 @MainActor
 @Observable
@@ -13,23 +19,36 @@ final class SettingsViewModel {
 
     private(set) var resetState: ResetState = .idle
     private(set) var isAppLockEnabled = false
+    private(set) var isSimulatingDrop = false
     var message: String?
     let environment: AppEnvironment
 
     @ObservationIgnored private let resetAccount: any ResetAccountUseCase
     @ObservationIgnored private let secureSettings: SecureSettings
     @ObservationIgnored private let authenticator: any DeviceAuthenticating
+    @ObservationIgnored private let connectionSimulator: (any ConnectionSimulating)?
 
     init(
         resetAccount: any ResetAccountUseCase,
         secureSettings: SecureSettings,
         authenticator: any DeviceAuthenticating,
-        environment: AppEnvironment
+        environment: AppEnvironment,
+        connectionSimulator: (any ConnectionSimulating)? = nil
     ) {
         self.resetAccount = resetAccount
         self.secureSettings = secureSettings
         self.authenticator = authenticator
         self.environment = environment
+        self.connectionSimulator = connectionSimulator
+    }
+
+    /// The Developer section shows only when the environment can simulate a drop.
+    var canSimulateDrop: Bool { connectionSimulator != nil }
+
+    func setSimulatedDrop(_ dropped: Bool) async {
+        guard let connectionSimulator else { return }
+        isSimulatingDrop = dropped
+        await connectionSimulator.setDropped(dropped)
     }
 
     /// "Require Face ID", "Require Touch ID", … for this device.
