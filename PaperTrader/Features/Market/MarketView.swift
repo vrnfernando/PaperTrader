@@ -242,6 +242,7 @@ struct OHLCTooltip: View {
 /// A placeholder while candles load.
 struct ChartSkeleton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.allowsDecorativeMotion) private var allowsDecorativeMotion
     @State private var pulse = false
 
     var body: some View {
@@ -255,7 +256,7 @@ struct ChartSkeleton: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .opacity(pulse ? 0.4 : 1)
         .onAppear {
-            guard !reduceMotion else { return }
+            guard !reduceMotion, allowsDecorativeMotion else { return }
             withAnimation(.easeInOut(duration: 0.9).repeatForever()) { pulse = true }
         }
         .accessibilityElement()
