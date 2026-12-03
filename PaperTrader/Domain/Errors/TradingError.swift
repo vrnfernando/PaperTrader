@@ -18,4 +18,6 @@ enum TradingError: Error, Hashable, Sendable {
     case duplicateOrder
     /// Saving the trade failed; balances are unchanged.
     case persistenceFailed
+    /// Exchange rules could not be loaded from the network, the cache or the app bundle.
+    case rulesUnavailable
 }

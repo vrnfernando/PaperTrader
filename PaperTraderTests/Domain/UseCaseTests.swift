@@ -39,17 +39,20 @@ final class ExecuteMarketOrderUseCaseTests: XCTestCase {
 }
 
 final class ResetAccountUseCaseTests: XCTestCase {
-    func testResetsToConfiguredInitialWallet() async throws {
-        let repository = MockPortfolioRepository()
-        repository.state.withLock {
-            $0.wallet = Wallet(usd: Money(5), btc: .zero) ?? .initial
+    private final class RecordingResetter: AccountResetting {
+        let calls = Locked(0)
+
+        func resetAccount() async throws {
+            calls.withLock { $0 += 1 }
         }
+    }
 
-        try await DefaultResetAccountUseCase(repository: repository, config: .standard).execute()
+    func testDelegatesToTheResetter() async throws {
+        let resetter = RecordingResetter()
 
-        XCTAssertEqual(repository.state.current.resetTargets, [.initial])
-        let walletAfterReset = try await repository.loadWallet()
-        XCTAssertEqual(walletAfterReset, .initial)
+        try await DefaultResetAccountUseCase(resetter: resetter).execute()
+
+        XCTAssertEqual(resetter.calls.current, 1)
     }
 }
 
