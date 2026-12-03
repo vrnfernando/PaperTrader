@@ -339,3 +339,38 @@ outside the app. The app has no login, so every Keychain item needs a reason to 
 **Consequences.** Because the key is device-only, restoring a backup onto a new device yields a
 `.mismatch` on first launch; rebuilding from the ledger recovers it without data loss. Wiring the
 container and repositories into `AppContainer` happens when the features that use them arrive.
+
+---
+
+## ADR-012: The trading engine
+
+**Status:** Accepted (Phase 5)
+
+**Context.** Orders arrive from the UI, possibly overlapping (double taps, fast repeated orders).
+An actor alone does not serialize work: it suspends at every `await` (loading the wallet, saving),
+and another call can run in between and plan against the same balances.
+
+**Decision.**
+- `TradingEngine` is an actor implementing `TradeExecuting` and `AccountResetting`. It is the only
+  code that changes balances: orders, `resetAccount()` and `rebuildWalletFromLedger()` all go
+  through it. `ResetAccountUseCase` now depends on `AccountResetting` instead of the repository.
+- **Serialized queue:** every operation is chained behind the previous one (`enqueue`), so each
+  finishes, save included, before the next starts. The work runs in its own task, so a caller that
+  is cancelled mid-order cannot leave it half done. A test that bypasses the queue fails the
+  concurrency, value-conservation and duplicate tests, which proves they guard it.
+- **Per order:** reload the wallet from the repository (so resets and rebuilds are always seen),
+  run `OrderPlanner` at exactly the captured `PriceQuote` with the clock's `uptime` and `now`, then
+  save the trade and wallet in one repository transaction.
+- **Idempotency:** `clientOrderId`s that executed are remembered in memory; after a relaunch the
+  repository's `PersistenceError.duplicateOrder` gives the same answer. A failed save does not
+  mark the id, so the same order can be retried.
+- **Errors** are typed `TradingError`: planner errors pass through; any storage error becomes
+  `.persistenceFailed` with balances unchanged; rules that cannot be loaded (network, cache and
+  bundle all failed) become the new `.rulesUnavailable`.
+- **Market state:** rules are loaded once from `MarketDataRepository` and can be replaced with
+  `updateRules`. The stream connection flag follows `LiveMarketStream.connectionStates()` via
+  `observeStream`, or is set directly.
+
+**Consequences.** 100 concurrent orders, against both a suspending mock and the real SwiftData
+store, never overspend, keep `usd + btc × price` equal to the start minus fees, and leave a ledger
+that replays to the stored wallet with a valid integrity seal.

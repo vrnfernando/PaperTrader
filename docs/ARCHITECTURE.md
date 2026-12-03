@@ -92,7 +92,7 @@ PaperTrader/
 │   └── Security/             # KeychainStore protocol + impl
 ├── Domain/
 │   ├── Entities/  ValueObjects/  Errors/  Repositories/  UseCases/
-│   └── Services/             # Clock, TradingConfig, OrderPlanner, CostBasis, CandleSeries, OrderSizing, LedgerReplay
+│   └── Services/             # Clock, TradingConfig, OrderPlanner, TradingEngine (actor), CostBasis, CandleSeries, OrderSizing, LedgerReplay
 ├── Data/
 │   ├── Remote/REST/  Remote/Stream/   # Stream: BinanceStreamClient actor, event DTOs, sequencer
 │   ├── Local/SwiftData/      # Schema V1, migration plan, PortfolioStore / MarketCacheStore (@ModelActor)
