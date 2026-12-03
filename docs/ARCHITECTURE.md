@@ -72,7 +72,9 @@ Transport errors are `NetworkError` (Core); the data source maps them to `Market
 | `PaperTrader-Mock` | Mock | `mock` | Bundled fixtures + replayed stream |
 | (archive) | Release | `live` | Binance REST + WebSocket |
 
-`-UITestMode` forces `mock`; `-ResetState` wipes persisted state on launch (ADR-003).
+`-UITestMode` forces `mock`; `-ResetState` wipes persisted state on launch (ADR-003). In the Mock
+environment (DEBUG builds) `-SimulateOffline`, `-SimulateStalePrice`, `-SimulateRateLimit` and
+`-SimulateGeoBlock` exercise the failure paths (ADR-014).
 
 ## Source layout
 
@@ -83,7 +85,7 @@ PaperTrader/
 ├── App/                      # @main, AppContainer, LaunchConfiguration, scenePhase handling
 ├── Core/
 │   ├── Extensions/
-│   ├── Formatting/           # CurrencyFormatter (USD), BTCFormatter, PercentFormatter
+│   ├── Formatting/           # Formatters (USD, BTC, percent, spoken), AmountParser
 │   ├── Logging/              # os.Logger categories
 │   ├── Networking/           # HTTPClient, Endpoint, RetryPolicy, RateLimiter, HostFailover
 │   ├── WebSocket/            # WebSocketClient protocol + URLSession impl, ReconnectPolicy
@@ -92,18 +94,37 @@ PaperTrader/
 │   └── Security/             # KeychainStore protocol + impl
 ├── Domain/
 │   ├── Entities/  ValueObjects/  Errors/  Repositories/  UseCases/
-│   └── Services/             # Clock, TradingConfig, OrderPlanner, CostBasis, CandleSeries, OrderSizing, LedgerReplay
+│   └── Services/             # Clock, TradingConfig, OrderPlanner, TradingEngine (actor), CostBasis, CandleSeries, OrderSizing, LedgerReplay
 ├── Data/
 │   ├── Remote/REST/  Remote/Stream/   # Stream: BinanceStreamClient actor, event DTOs, sequencer
 │   ├── Local/SwiftData/      # Schema V1, migration plan, PortfolioStore / MarketCacheStore (@ModelActor)
 │   ├── Local/Keychain/       # HMACLedgerSigner, SecureSettings
-│   └── Repositories/         # SwiftDataPortfolioRepository, BinanceMarketDataRepository
-├── Features/                 # Market, Trade, Portfolio, History, Settings
-├── DesignSystem/             # GlassCard, buttons, colors, typography, haptics, PriceFlash
+│   ├── Repositories/         # SwiftDataPortfolioRepository, BinanceMarketDataRepository
+│   └── Mock/                 # SyntheticMarket, ReplayMarketStream, MockMarketDataSource
+├── Features/                 # Root (TabView, PreviewData), Market (+ DGCharts chart), Trade, Portfolio, History, Settings
+├── DesignSystem/             # Theme, GlassCard/glassContainer, button styles, PriceFlash, status pill, toast
 └── Resources/                # Assets, Localizable.xcstrings, bundled exchangeInfo fallback
 Config/                       # xcconfigs per configuration + Info.plist additions
 PaperTraderTests/             # Domain/ Data/ Features/ Core/ App/ Mocks/ Fixtures/
 PaperTraderUITests/
+```
+
+## UI layer
+
+Each screen is a `View` plus a `@MainActor @Observable` ViewModel owned as `@State`, with one
+state enum and a `run()` started from `.task {}` (ADR-013). `RootView` is a `TabView` (Market,
+Portfolio, History, Settings); Trade opens as a sheet from Market. Price ticks are coalesced and
+published on a display timer; Buy/Sell need a connected stream and a fresh quote.
+
+`AppViewModel` sits above the tabs and owns launch, background/foreground, app lock and ledger
+recovery (ADR-014):
+
+```mermaid
+stateDiagram-v2
+    [*] --> Active: launch (seed, verify seal, start stream)
+    Active --> Background: stop stream, lock if enabled
+    Background --> Active: start stream, ask to unlock
+    Active --> Active: .connected → backfill chart + refresh 24h stats
 ```
 
 ## Testing

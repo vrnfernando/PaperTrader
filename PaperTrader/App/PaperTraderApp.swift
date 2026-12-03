@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct PaperTraderApp: App {
     @State private var container = AppContainer(configuration: .current)
+    @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.dark
 
     var body: some Scene {
         WindowGroup {
@@ -10,7 +11,8 @@ struct PaperTraderApp: App {
                 // Unit tests use this process only as a host; start no networking or persistence.
                 Color.clear
             } else {
-                RootView(environment: container.configuration.environment)
+                RootView(container: container)
+                    .preferredColorScheme(appearance.colorScheme)
             }
         }
     }

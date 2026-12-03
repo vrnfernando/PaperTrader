@@ -35,6 +35,18 @@ struct BinanceMarketDataRepository: MarketDataRepository {
         return candles
     }
 
+    func candles(interval: CandleInterval, since start: Date, limit: Int) async throws -> [Candle] {
+        let candles = try await remote.candles(interval: interval, limit: limit, startTime: start)
+        do {
+            var merged = CandleSeries(await cachedCandles(interval: interval)?.candles ?? [])
+            merged.merge(candles)
+            try await cache.saveCandles(merged.candles, interval: interval, at: clock.now)
+        } catch {
+            Log.persistence.error("Caching \(interval.rawValue, privacy: .public) backfill failed: \(error, privacy: .public)")
+        }
+        return candles
+    }
+
     func cachedCandles(interval: CandleInterval) async -> CachedCandles? {
         do {
             return try await cache.cachedCandles(interval: interval)

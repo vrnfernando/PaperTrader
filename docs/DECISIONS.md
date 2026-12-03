@@ -339,3 +339,125 @@ outside the app. The app has no login, so every Keychain item needs a reason to 
 **Consequences.** Because the key is device-only, restoring a backup onto a new device yields a
 `.mismatch` on first launch; rebuilding from the ledger recovers it without data loss. Wiring the
 container and repositories into `AppContainer` happens when the features that use them arrive.
+
+---
+
+## ADR-012: The trading engine
+
+**Status:** Accepted (Phase 5)
+
+**Context.** Orders arrive from the UI, possibly overlapping (double taps, fast repeated orders).
+An actor alone does not serialize work: it suspends at every `await` (loading the wallet, saving),
+and another call can run in between and plan against the same balances.
+
+**Decision.**
+- `TradingEngine` is an actor implementing `TradeExecuting` and `AccountResetting`. It is the only
+  code that changes balances: orders, `resetAccount()` and `rebuildWalletFromLedger()` all go
+  through it. `ResetAccountUseCase` now depends on `AccountResetting` instead of the repository.
+- **Serialized queue:** every operation is chained behind the previous one (`enqueue`), so each
+  finishes, save included, before the next starts. The work runs in its own task, so a caller that
+  is cancelled mid-order cannot leave it half done. A test that bypasses the queue fails the
+  concurrency, value-conservation and duplicate tests, which proves they guard it.
+- **Per order:** reload the wallet from the repository (so resets and rebuilds are always seen),
+  run `OrderPlanner` at exactly the captured `PriceQuote` with the clock's `uptime` and `now`, then
+  save the trade and wallet in one repository transaction.
+- **Idempotency:** `clientOrderId`s that executed are remembered in memory; after a relaunch the
+  repository's `PersistenceError.duplicateOrder` gives the same answer. A failed save does not
+  mark the id, so the same order can be retried.
+- **Errors** are typed `TradingError`: planner errors pass through; any storage error becomes
+  `.persistenceFailed` with balances unchanged; rules that cannot be loaded (network, cache and
+  bundle all failed) become the new `.rulesUnavailable`.
+- **Market state:** rules are loaded once from `MarketDataRepository` and can be replaced with
+  `updateRules`. The stream connection flag follows `LiveMarketStream.connectionStates()` via
+  `observeStream`, or is set directly.
+
+**Consequences.** 100 concurrent orders, against both a suspending mock and the real SwiftData
+store, never overspend, keep `usd + btc × price` equal to the start minus fees, and leave a ledger
+that replays to the stored wallet with a valid integrity seal.
+
+## ADR-013: UI layer, design system and the Mock market
+
+**Status:** Accepted (Phase 6)
+
+**Context.** The screens must stay smooth while the stream delivers many ticks a second, never let
+a stale or offline price reach the Buy button, and look native on iOS 26 (Liquid Glass) while
+still supporting iOS 17. Previews and UI tests need a market that moves without the network.
+
+**Decision.**
+- **ViewModels** are `@MainActor @Observable final class`, owned by their view as `@State`, built
+  by `AppContainer` factories from use cases and repositories. Each screen has one state enum
+  (`ChartState`, `PortfolioViewModel.State`, `HistoryViewModel.State`, `TradeViewModel.Phase`).
+  Long-running work is a single `run()` called from `.task {}`, so SwiftUI cancels it with the view.
+- **Tick throttle:** ticks are stored at full rate but published to the UI by a display timer
+  (Market 125 ms, Trade 250 ms); the first price shows at once. The timer is injectable
+  (`nil` in tests, which call `flushDisplay()` / `refresh()` directly).
+- **Interval switch:** `select(_:)` cancels the previous load task and bumps a generation counter;
+  a late response or live candle for an older generation is dropped. The live candle subscription
+  is created before the REST load so no update between the two is lost.
+- **Trading guard:** `TradeViewModel.canReview` needs a connected stream, a quote younger than
+  `TradingConfig.maxQuoteAge`, and a successful `OrderPlanner` preview. Market-state problems show
+  in a banner; input problems show inline. Review locks the current quote into an `OrderRequest`;
+  Confirm sends exactly that request, and the engine re-checks freshness at execution time.
+- **Design system:** `glassContainer()` uses `glassEffect` on iOS 26, `ultraThinMaterial` below,
+  and an opaque surface under Reduce Transparency. Up/down always pair color with ▲/▼ glyphs and
+  spoken words; price flash and background motion stop under Reduce Motion; tap targets are ≥ 44 pt.
+- **Chart:** DGCharts `CombinedChartView` (candles + volume) in a `UIViewRepresentable` that updates
+  the last entry in place or appends one, instead of rebuilding the data set on every tick. It
+  stops following the latest candle when the user pans and offers "Jump to now". VoiceOver gets an
+  `AXChartDescriptor` with a summary and Audio Graph data.
+- **Mock environment:** `SyntheticMarket` is a seeded random walk (history generated backwards so
+  it ends at the live price) behind `ReplayMarketStream` and `MockMarketDataSource`. It uses its own
+  store and Keychain service, so it never mixes with live data. Previews use the same market with
+  in-memory repositories (`PreviewData`).
+- `AppContainer` builds services lazily and the app shows an empty scene when hosting unit tests,
+  so tests never open the real store or the network.
+
+**Consequences.** UI updates are bounded regardless of tick rate; the Buy path cannot use a stale
+or offline price; screens and previews run fully offline. ViewModel tests cover state
+transitions, the throttle, validation messages, the stale/offline guard, the confirmation flow and
+interval-switch cancellation.
+
+## ADR-014: Resilience, lifecycle and app lock
+
+**Status:** Accepted (Phase 7)
+
+**Context.** The app must survive dropped connections, silent sockets and trips to the
+background without showing a chart with holes, a price that is no longer live, or letting a
+stale quote reach an order. Phase 3 made the stream reconnect; the screens still had to catch up.
+
+**Decision.**
+- **Backfill on every (re)connect.** `MarketViewModel` watches the connection state; each
+  transition to `.connected` (first connect, reconnect, return from background) runs `resync()`:
+  `BackfillChartUseCase` fetches klines from the chart's last `openTime` *inclusive* (so the
+  formerly forming candle is replaced by its final version) and merges them by `openTime`. A gap
+  longer than one REST page (1,000 candles) replaces the series with fresh history instead, so the
+  result never has a hole. The 24-hour stats are refetched at the same time. A cached (stale)
+  chart becomes live after a successful backfill; a failed chart reloads. Backfilled candles are
+  also merged into the SwiftData cache.
+- **Lifecycle.** `AppViewModel` (above the tabs) maps `ScenePhase` to `AppPhase`. Background closes
+  the socket (`stream.stop()`); active again calls `stream.start()`, whose `.connected` drives the
+  resync above. Phase changes run through a serial queue so a fast background → active can never
+  start the stream before the previous stop has finished. `.inactive` (Control Center, the Face ID
+  sheet) changes nothing.
+- **Trading while disconnected** stays disabled by the existing guards: the Trade sheet needs a
+  connected stream and a quote younger than 5 s, and the engine re-checks both at execution.
+- **App lock.** `DeviceAuthenticating` wraps `LocalAuthentication` with
+  `.deviceOwnerAuthentication` (biometrics with passcode fallback). When enabled (flag in
+  Keychain, ADR-011) the app locks at launch and on entering the background, and asks to unlock
+  when it becomes active; a full-screen cover hides balances meanwhile. Turning the lock on needs
+  a device passcode and one successful authentication, so users can't lock themselves out by
+  mistake. UI tests never lock.
+- **Ledger recovery.** On launch the ledger seal is verified; a mismatch shows an alert offering
+  to rebuild balances from the ledger (through the engine's queue) or to reset the account.
+- **Debug simulations** (Mock environment, DEBUG builds only): `-SimulateOffline`,
+  `-SimulateStalePrice`, `-SimulateRateLimit`, `-SimulateGeoBlock`.
+- **Accessibility and localization.** Balances and %-chips reflow at accessibility text sizes;
+  numeric transitions respect Reduce Motion; users pick Dark (default), Light or System. All
+  user-facing strings live in an English `Localizable.xcstrings` (plus `InfoPlist.xcstrings` for the
+  Face ID prompt); non-language strings use `Text(verbatim:)`.
+
+**Consequences.** An integration test over the real view models, engine, repository and Mock
+market drops the connection, lets minutes pass, reconnects and checks: trading paused, the chart
+is continuous to the current minute with no duplicate candles, and an order succeeds after the
+next tick. A second test does the same through a background → foreground cycle. Removing the
+reconnect resync makes both fail.

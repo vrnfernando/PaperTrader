@@ -4,5 +4,7 @@
 <dict>
 	<key>AppEnvironment</key>
 	<string>$(APP_ENV)</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>PaperTrader uses Face ID to unlock the app when App Lock is on.</string>
 </dict>
 </plist>
