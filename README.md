@@ -80,8 +80,8 @@ xcodebuild test -project PaperTrader.xcodeproj -scheme PaperTrader \
 
 - `PaperTrader.xctestplan` runs everything twice: once normally and once under Thread Sanitizer.
   Add `-only-test-configuration Default` for a quicker run.
-- About 300 unit and integration tests, plus 5 UI flows (launch, buy, sell Max, offline banner,
-  relaunch persistence).
+- About 300 unit and integration tests, plus 6 UI flows (launch, buy, sell Max, offline banner,
+  relaunch persistence, reset account).
 - **No test touches the network.** REST goes through a `URLProtocol` stub, the stream through a
   mock WebSocket, and UI tests run on the Mock environment.
 - `-skipPackagePluginValidation` trusts the SwiftLint plugin on the command line, where Xcode's
@@ -126,32 +126,27 @@ flowchart LR
     PR -->|changes| PF
 ```
 
-More detail, including the layer diagram, concurrency model and source layout, is in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Concurrency follows Swift 6 strict checking: view models and `AppContainer` are `@MainActor`;
+the trading engine, the stream client and the SwiftData stores (`@ModelActor`) are actors; live
+data reaches the UI as `AsyncStream`s consumed in `.task {}`, so it stops with the view.
 
 ## Key technical decisions
 
-Every decision is recorded in [docs/DECISIONS.md](docs/DECISIONS.md). The ones that shape the app
-most:
+The choices that shape the app most:
 
-- **DGCharts for candlesticks** ([ADR-001](docs/DECISIONS.md#adr-001-dgcharts-for-the-candlestick-chart)):
-  Swift Charts has no candlestick mark and struggles with hundreds of live-updating entries. The
-  chart updates incrementally and fits the price axis to the candles in view
-  ([ADR-016](docs/DECISIONS.md#adr-016-chart-price-axis-and-market-screen-lifetime)).
-- **`Decimal` everywhere money moves** ([ADR-006](docs/DECISIONS.md#adr-006-money-precision-rounding-and-fees),
-  [ADR-011](docs/DECISIONS.md#adr-011-persistence-ledger-integrity-and-keychain-use)): typed `Money`,
+- **DGCharts for candlesticks:** Swift Charts has no candlestick mark and struggles with hundreds
+  of live-updating entries. The chart updates incrementally and fits the price axis to the
+  candles in view.
+- **`Decimal` everywhere money moves:** typed `Money`,
   `BTCAmount` and `Price`, full precision in the ledger (rounded to cents only for display),
   quantities rounded down to the exchange step, and amounts stored as decimal strings so no digit
   is lost. `Double` appears only for chart coordinates.
-- **An actor trading engine** ([ADR-008](docs/DECISIONS.md#adr-008-pure-order-planning-behind-a-tradeexecuting-boundary),
-  [ADR-012](docs/DECISIONS.md#adr-012-the-trading-engine)): a pure `OrderPlanner` validates and sizes
+- **An actor trading engine:** a pure `OrderPlanner` validates and sizes
   the order; the `TradingEngine` actor serializes fills, checks quote freshness, rejects duplicate
   orders and writes each trade in one transaction.
-- **HMAC ledger seal + Keychain** ([ADR-011](docs/DECISIONS.md#adr-011-persistence-ledger-integrity-and-keychain-use)):
-  balances are sealed with HMAC-SHA256 under a device-only Keychain key. A mismatch at launch
+- **HMAC ledger seal + Keychain:** balances are sealed with HMAC-SHA256 under a device-only Keychain key. A mismatch at launch
   offers a rebuild from the ledger or a reset.
-- **Reconnect strategy** ([ADR-010](docs/DECISIONS.md#adr-010-live-market-stream),
-  [ADR-014](docs/DECISIONS.md#adr-014-resilience-lifecycle-and-app-lock)): full-jitter backoff
+- **Reconnect strategy:** full-jitter backoff
   capped at 30 s, a 10 s silence watchdog, proactive rotation before the 24 h limit, and a chart
   backfill plus stats refresh on every reconnect.
 
@@ -178,7 +173,7 @@ most:
 
 ## Branching and commits
 
-- `main` is release-ready and tagged per milestone (`v0.1.0`, `v0.2.0`, `v1.0.0`); `develop` is
+- `main` is release-ready and tagged per release (`v0.1.0`, `v0.2.0`, `v1.0.0`, `v1.0.1`); `develop` is
   the integration branch.
 - Work happens on `feature/<NN>-<name>` (one per phase) and `fix/<name>` branches, merged into
   `develop` with `--no-ff`, and from `develop` into `main` for a release.
@@ -192,7 +187,7 @@ most:
 - One symbol (BTC/USDT, shown as USD). Multiple symbols need per-symbol rules, streams and wallets.
 - No widgets and no Live Activity for the price yet.
 - Low Data Mode is not special-cased: the app uses the same stream on constrained networks.
-- Fees are supported (ADR-006) but set to zero, with no setting to change them, and there is no
+- Fees are supported in the engine but set to zero, with no setting to change them, and there is no
   slippage model.
 - iPhone only; iPad layouts and landscape are not tuned.
 - English only, although every string is in a String Catalog ready for translation.
