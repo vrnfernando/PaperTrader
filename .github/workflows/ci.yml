@@ -16,8 +16,46 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Runner images install Xcode under versioned names (Xcode_26.1.app, …), so pick the
+      # newest stable Xcode 26 rather than hard-coding one path.
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_26.app
+        run: |
+          ls -d /Applications/Xcode*.app
+          XCODE=$(ls -d /Applications/Xcode_26*.app | grep -iv beta | sort -V | tail -n 1)
+          if [ -z "$XCODE" ]; then
+            echo "::error::No Xcode 26 found on this runner."
+            exit 1
+          fi
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      # Simulator names differ between images; use the newest available iPhone.
+      - name: Pick a simulator
+        id: simulator
+        run: |
+          UDID=$(python3 - <<'PY'
+          import json, re, subprocess, sys
+          listing = subprocess.run(
+              ["xcrun", "simctl", "list", "devices", "available", "-j"],
+              capture_output=True, text=True, check=True,
+          ).stdout
+          best = None
+          for runtime, devices in json.loads(listing)["devices"].items():
+              match = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              if not match:
+                  continue
+              version = (int(match[1]), int(match[2]))
+              for device in devices:
+                  if device["name"].startswith("iPhone") and (best is None or version > best[0]):
+                      best = (version, device["udid"], device["name"])
+          if best is None:
+              sys.exit("No available iPhone simulator")
+          print(f"Using {best[2]} (iOS {best[0][0]}.{best[0][1]})", file=sys.stderr)
+          print(best[1])
+          PY
+          )
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
 
       - name: No Double in Domain/Data money paths
         run: |
@@ -40,7 +78,7 @@ jobs:
           xcodebuild test \
             -project PaperTrader.xcodeproj \
             -scheme PaperTrader \
-            -destination 'platform=iOS Simulator,name=iPhone 17' \
+            -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}" \
             -skipPackagePluginValidation \
             -resultBundlePath TestResults.xcresult
 
