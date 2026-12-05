@@ -64,6 +64,25 @@ final class StubResetAccount: ResetAccountUseCase {
     }
 }
 
+/// A reset that stays in flight until the test calls `finish()`.
+final class PendingResetAccount: ResetAccountUseCase {
+    private let calls = Locked(0)
+    private let continuation = Locked<CheckedContinuation<Void, Never>?>(nil)
+
+    var callCount: Int { calls.current }
+
+    func execute() async throws {
+        await withCheckedContinuation { continuation in
+            self.continuation.withLock { $0 = continuation }
+            calls.withLock { $0 += 1 }
+        }
+    }
+
+    func finish() {
+        continuation.withLock { $0 }?.resume()
+    }
+}
+
 /// A portfolio feed driven by the test.
 final class ControlledObservePortfolio: ObservePortfolioUseCase {
     private let continuation = Locked<AsyncThrowingStream<Portfolio, any Error>.Continuation?>(nil)

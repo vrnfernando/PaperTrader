@@ -26,3 +26,7 @@ playground.xcworkspace
 
 # Agent task brief (kept locally, not versioned)
 PaperTrader-Implementation-Prompt.md
+
+# Design docs (kept locally, not versioned)
+docs/DECISIONS.md
+docs/ARCHITECTURE.md
