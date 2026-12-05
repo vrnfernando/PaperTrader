@@ -12,7 +12,7 @@ concurrency:
 jobs:
   test:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -57,6 +57,13 @@ jobs:
           )
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
 
+      # A cold simulator makes the first UI-test launches time out ("Timed out while launching
+      # application via Xcode"), so boot it and wait until it is fully up before testing.
+      - name: Boot the simulator
+        run: |
+          xcrun simctl boot "${{ steps.simulator.outputs.udid }}" || true
+          xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
+
       - name: No Double in Domain/Data money paths
         run: |
           # Comment lines may mention Double (e.g. "never as `Double`"); code may not.
@@ -72,6 +79,10 @@ jobs:
             exit 1
           fi
 
+      # Hosted runners run UI tests 3-6x slower than a Mac, so the test plan's 1-minute
+      # allowance is raised to 5 minutes here (still catches a real hang), and a failed test
+      # gets one retry to absorb simulator launch/terminate errors. A test that fails twice
+      # still fails the job.
       - name: Test
         run: |
           set -o pipefail
@@ -80,6 +91,10 @@ jobs:
             -scheme PaperTrader \
             -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}" \
             -skipPackagePluginValidation \
+            -default-test-execution-time-allowance 300 \
+            -maximum-test-execution-time-allowance 600 \
+            -retry-tests-on-failure \
+            -test-iterations 2 \
             -resultBundlePath TestResults.xcresult
 
       - name: Upload results
