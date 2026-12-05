@@ -37,13 +37,13 @@ struct SettingsView: View {
                 Button(role: .destructive) {
                     model.requestReset()
                 } label: {
-                    if model.resetState == .resetting {
+                    if model.isResetting {
                         ProgressView()
                     } else {
                         Text(String(localized: "Reset Account"))
                     }
                 }
-                .disabled(model.resetState == .resetting)
+                .disabled(model.isResetting)
                 .accessibilityIdentifier("settings.reset")
             }
             Section {
@@ -89,12 +89,12 @@ struct SettingsView: View {
         .onAppear { model.load() }
         .confirmationDialog(
             String(localized: "Reset your account?"),
-            isPresented: Binding(get: { model.resetState == .confirming }, set: { if !$0 { model.cancelReset() } }),
+            isPresented: $model.isConfirmingReset,
             titleVisibility: .visible
         ) {
             Button(String(localized: "Reset to $10,000"), role: .destructive) { Task { await model.confirmReset() } }
                 .accessibilityIdentifier("settings.confirmReset")
-            Button(String(localized: "Cancel"), role: .cancel) { model.cancelReset() }
+            Button(String(localized: "Cancel"), role: .cancel) {}
         } message: {
             Text(String(localized: "This deletes your trade history and restores $10,000.00 and 0 BTC. It can't be undone."))
         }

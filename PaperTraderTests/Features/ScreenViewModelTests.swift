@@ -118,23 +118,51 @@ final class SettingsViewModelTests: XCTestCase {
         )
     }
 
-    func testResetRequiresConfirmation() async {
+    func testRequestingAResetOnlyOpensTheConfirmation() {
         let reset = StubResetAccount()
         let model = makeModel(reset: reset)
 
-        await model.confirmReset()
-        XCTAssertEqual(reset.callCount, 0, "Nothing happens without the confirmation step")
-
         model.requestReset()
-        XCTAssertEqual(model.resetState, .confirming)
-        model.cancelReset()
-        XCTAssertEqual(model.resetState, .idle)
 
+        XCTAssertTrue(model.isConfirmingReset)
+        XCTAssertEqual(reset.callCount, 0, "Nothing is reset until the user confirms")
+    }
+
+    /// Regression: tapping the dialog's reset button closes the dialog first, which used to cancel
+    /// the reset before `confirmReset()` ran, so nothing happened.
+    func testConfirmingResetsEvenAfterTheDialogHasClosed() async {
+        let reset = StubResetAccount()
+        let model = makeModel(reset: reset)
         model.requestReset()
+
+        model.isConfirmingReset = false // what SwiftUI does as the dialog closes
         await model.confirmReset()
+
         XCTAssertEqual(reset.callCount, 1)
-        XCTAssertEqual(model.resetState, .idle)
-        XCTAssertNotNil(model.message)
+        XCTAssertFalse(model.isResetting)
+        XCTAssertEqual(model.message, String(localized: "Account reset to $10,000.00."))
+    }
+
+    func testAResetInFlightIgnoresASecondConfirmation() async throws {
+        let reset = PendingResetAccount()
+        let model = SettingsViewModel(
+            resetAccount: reset,
+            secureSettings: SecureSettings(keychain: MockKeychainStore()),
+            authenticator: StubAuthenticator(),
+            environment: .mock
+        )
+        model.requestReset()
+
+        let first = Task { await model.confirmReset() }
+        try await waitUntil("reset started") { reset.callCount == 1 }
+        XCTAssertTrue(model.isResetting)
+
+        await model.confirmReset()
+        XCTAssertEqual(reset.callCount, 1, "A second tap while resetting does nothing")
+
+        reset.finish()
+        await first.value
+        XCTAssertFalse(model.isResetting)
     }
 
     func testFailedResetShowsAMessage() async {
