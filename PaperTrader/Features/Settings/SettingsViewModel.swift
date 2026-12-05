@@ -11,13 +11,10 @@ protocol ConnectionSimulating: Sendable {
 @MainActor
 @Observable
 final class SettingsViewModel {
-    enum ResetState: Equatable {
-        case idle
-        case confirming
-        case resetting
-    }
-
-    private(set) var resetState: ResetState = .idle
+    /// Drives the confirmation dialog. SwiftUI sets it back to `false` whenever the dialog closes,
+    /// including when the user taps the reset button, so it never decides whether a reset runs.
+    var isConfirmingReset = false
+    private(set) var isResetting = false
     private(set) var isAppLockEnabled = false
     private(set) var isSimulatingDrop = false
     var message: String?
@@ -90,22 +87,21 @@ final class SettingsViewModel {
     }
 
     func requestReset() {
-        resetState = .confirming
+        isConfirmingReset = true
     }
 
-    func cancelReset() {
-        resetState = .idle
-    }
-
+    /// Called by the dialog's destructive button. The dialog may already have closed by the time
+    /// this runs, so it only guards against a second reset while one is in flight.
     func confirmReset() async {
-        guard resetState == .confirming else { return }
-        resetState = .resetting
+        guard !isResetting else { return }
+        isConfirmingReset = false
+        isResetting = true
+        defer { isResetting = false }
         do {
             try await resetAccount.execute()
             message = String(localized: "Account reset to $10,000.00.")
         } catch {
             message = String(localized: "The account couldn't be reset. Please try again.")
         }
-        resetState = .idle
     }
 }

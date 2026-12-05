@@ -117,6 +117,19 @@ struct PaperTraderScreens {
         return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
     }
 
+    // MARK: Settings
+
+    /// Settings → Reset Account → confirm in the dialog.
+    func resetAccount(file: StaticString = #filePath, line: UInt = #line) {
+        open(.settings)
+        let reset = button("settings.reset")
+        XCTAssertTrue(reset.waitForExistence(timeout: 5), file: file, line: line)
+        reset.tap()
+        let confirm = button("settings.confirmReset")
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "The confirmation never appeared", file: file, line: line)
+        confirm.tap()
+    }
+
     /// Number of trades listed on the History tab.
     func historyRowCount() -> Int {
         app.descendants(matching: .any).matching(identifier: "history.row").count

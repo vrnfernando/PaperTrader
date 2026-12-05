@@ -106,4 +106,24 @@ final class TradingFlowUITests: XCTestCase {
         XCTAssertTrue(second.element("history.row").waitForExistence(timeout: 5))
         XCTAssertEqual(second.historyRowCount(), 1)
     }
+
+    @MainActor
+    func testResetAccountRestoresTenThousandDollarsAndClearsHistory() {
+        let screens = PaperTraderScreens.launch()
+        screens.openTradeSheet()
+        screens.enterAmount("1000")
+        screens.reviewAndConfirm()
+        screens.closeTradeSheet()
+        screens.open(.portfolio)
+        XCTAssertTrue(screens.waitForValue(of: "portfolio.usd") { $0 != "$10,000.00" })
+
+        screens.resetAccount()
+
+        screens.open(.portfolio)
+        XCTAssertTrue(screens.waitForValue(of: "portfolio.usd") { $0 == "$10,000.00" }, screens.value(of: "portfolio.usd"))
+        XCTAssertEqual(amount(screens.value(of: "portfolio.btc")), 0)
+        screens.open(.history)
+        XCTAssertTrue(screens.element("history.empty").waitForExistence(timeout: 5), "History wasn't cleared")
+        XCTAssertEqual(screens.historyRowCount(), 0)
+    }
 }
